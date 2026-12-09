@@ -125,6 +125,28 @@ EOF
   grep -Fq "Host custom-gh" "$HOME/.ssh/config.local"
 }
 
+@test "install.sh semantically merges new SSH directives into an existing Host block in config.local" {
+  mkdir -p "$HOME/.ssh"
+  cat > "$HOME/.ssh/config.local" <<'EOF'
+Host mybox
+  HostName mybox.internal
+  User alice
+EOF
+  cat > "$HOME/.ssh/config" <<'EOF'
+Host mybox
+  HostName mybox.internal
+  Port 2222
+  LocalForward 8080 localhost:8080
+EOF
+
+  run bash -c '"$1/scripts/install.sh" --no-zsh </dev/null' _ "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^Host mybox$' "$HOME/.ssh/config.local")" -eq 1 ]
+  grep -Fq "User alice" "$HOME/.ssh/config.local"
+  grep -Fq "Port 2222" "$HOME/.ssh/config.local"
+  grep -Fq "LocalForward 8080 localhost:8080" "$HOME/.ssh/config.local"
+}
+
 @test "install.sh migrates [user], [url], and conflicting git keys into ~/.gitconfig.local" {
   cat > "$HOME/.gitconfig" <<'EOF'
 [user]
@@ -172,6 +194,36 @@ EOF
   [ "$(cat "$HOME/.config/nvim/lua/plugins/custom.lua")" = "-- my custom plugin" ]
   [ -L "$HOME/.config/nvim/init.lua" ]
   [ -f "$HOME/.config/nvim/init.lua.bak" ]
+}
+
+@test "install.sh semantically merges TUIOS config.toml into local.override.toml" {
+  mkdir -p "$HOME/.config/tuios"
+  cat > "$HOME/.config/tuios/config.toml" <<'EOF'
+[appearance]
+theme = "dracula"
+custom_flag = true
+EOF
+
+  run bash -c '"$1/scripts/install.sh" --no-zsh </dev/null' _ "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+  [ -f "$HOME/.config/tuios/local.override.toml" ]
+  grep -Fq 'theme = "dracula"' "$HOME/.config/tuios/local.override.toml"
+  grep -Fq 'custom_flag = true' "$HOME/.config/tuios/local.override.toml"
+}
+
+@test "install.sh interactive Mise conflict chooses dotrun on 'd'" {
+  if ! command -v script >/dev/null 2>&1; then
+    skip "script (util-linux) not installed"
+  fi
+  mkdir -p "$HOME/.config/mise"
+  cat > "$HOME/.config/mise/config.toml" <<'EOF'
+[tools]
+fzf = "0.50.0"
+EOF
+
+  run bash -c 'printf "U\nd\n" | script -qec "$1/scripts/install.sh --no-zsh" /dev/null' _ "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+  ! grep -Fq 'fzf = "0.50.0"' "$HOME/.config/mise/config.local.toml" 2>/dev/null
 }
 
 @test "install.sh merges extra and conflicting mise tools into config.local.toml" {
@@ -393,6 +445,15 @@ EOF
   run "$REPO_ROOT/scripts/dot-bench" -n 1
   [ "$status" -eq 0 ]
   [[ "$output" == *"Summary: min="* ]]
+}
+
+@test "dot-doctor warns on broken symlinks and missing KUBECONFIG entries" {
+  mkdir -p "$HOME/.config"
+  ln -sfn "/nonexistent/dotrun/target" "$HOME/.config/broken.link"
+  run env SSH_AUTH_SOCK="" KUBECONFIG="/nonexistent/kube.config" "$REPO_ROOT/scripts/dot-doctor"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"WARN: Broken symlink:"* ]]
+  [[ "$output" == *"WARN: KUBECONFIG entry missing:"* ]]
 }
 
 @test "dot-doctor warns on unresolved {host} placeholder in rendered config" {

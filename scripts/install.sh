@@ -106,39 +106,34 @@ link() {
       has_diff=1
     fi
 
-    if (( has_diff )) && [[ "$CONFLICT_MODE" == "existing" ]]; then
-      echo "Kept existing $dst (--conflict existing)"
-      return 0
-    fi
-
-    local bak
-    bak="$(backup_if_needed "$dst")"
-    echo "Backed up existing $dst -> $bak"
-
     if (( has_diff )); then
-      echo "Diff ($bak vs dotrun):"
-      if [[ -f "$bak" && -f "$src" ]]; then
-        diff -u "$bak" "$src" | head -n 25 || true
-      elif [[ -d "$bak" && -d "$src" ]]; then
-        diff -rq "$bak" "$src" | head -n 25 || true
+      if [[ "$CONFLICT_MODE" == "existing" ]]; then
+        echo "Kept existing $dst (--conflict existing)"
+        return 0
+      fi
+
+      echo "Diff ($dst vs dotrun):"
+      if [[ -f "$dst" && -f "$src" ]]; then
+        diff -u "$dst" "$src" | head -n 25 || true
+      elif [[ -d "$dst" && -d "$src" ]]; then
+        diff -rq "$dst" "$src" | head -n 25 || true
       fi
 
       if [[ "$CONFLICT_MODE" == "ask" && -t 0 ]]; then
         while true; do
           local ans
-          read -r -p "Conflict for $dst: [U]se dotrun (keep backup), [k]eep existing, [d]iff? " ans
+          read -r -p "Conflict for $dst: [U]se dotrun (back up existing), [k]eep existing, [d]iff? " ans
           case "${ans:-U}" in
             [Uu]) break ;;
             [Kk])
-              mv "$bak" "$dst"
               echo "Kept existing $dst"
               return 0
               ;;
             [Dd])
-              if [[ -f "$bak" && -f "$src" ]]; then
-                diff -u "$bak" "$src" || true
-              elif [[ -d "$bak" && -d "$src" ]]; then
-                diff -rq "$bak" "$src" || true
+              if [[ -f "$dst" && -f "$src" ]]; then
+                diff -u "$dst" "$src" || true
+              elif [[ -d "$dst" && -d "$src" ]]; then
+                diff -rq "$dst" "$src" || true
               fi
               ;;
             *) echo "Please choose U, k, or d." ;;
@@ -146,6 +141,10 @@ link() {
         done
       fi
     fi
+
+    local bak
+    bak="$(backup_if_needed "$dst")"
+    echo "Backed up existing $dst -> $bak"
   fi
   ln -sfn "$src" "$dst"
   echo "Linked $dst -> $src"
@@ -214,14 +213,60 @@ merge_ssh_hosts() {
   [[ -f "$old_cfg" ]] || return 0
   ! grep -Fq "Include ~/.ssh/config.local" "$old_cfg" 2>/dev/null || return 0
 
-  # Split old_cfg into Host/Match blocks and merge missing ones into local_cfg
+  insert_ssh_directive() {
+    local cfg="$1" target_host="$2" dir_line="$3"
+    local tmp_ssh
+    tmp_ssh="$(mktemp)"
+    awk -v h="$target_host" -v ins="$dir_line" '
+      BEGIN { in_block=0; inserted=0 }
+      /^[[:space:]]*(Host|Match)[[:space:]]+/ {
+        if (in_block && !inserted) { print "  " ins; inserted=1 }
+        in_block = ($0 == h)
+      }
+      { print }
+      END { if (in_block && !inserted) { print "  " ins } }
+    ' "$cfg" > "$tmp_ssh"
+    mv "$tmp_ssh" "$cfg"
+    chmod 600 "$cfg"
+  }
+
+  # Split old_cfg into Host/Match blocks and semantically merge into local_cfg
   local block="" host_line=""
   flush_ssh_block() {
     [[ -n "$block" ]] || return 0
     if [[ -n "$host_line" ]] && [[ -f "$local_cfg" ]] && grep -Fqx "$host_line" "$local_cfg"; then
+      # Host block already exists in local_cfg: merge missing directives semantically
+      local existing_block line_trimmed key
+      existing_block="$(awk -v h="$host_line" '
+        /^[[:space:]]*(Host|Match)[[:space:]]+/ { in_b = ($0 == h); next }
+        in_b { print }
+      ' "$local_cfg")"
+      while IFS= read -r -u 3 dline; do
+        line_trimmed="${dline#"${dline%%[![:space:]]*}"}"
+        [[ -z "$line_trimmed" || "$line_trimmed" == \#* || "$line_trimmed" == "$host_line" ]] && continue
+        key="${line_trimmed%%[[:space:]]*}"
+        if grep -Fqx "$line_trimmed" < <(printf '%s\n' "$existing_block" | sed 's/^[[:space:]]*//'); then
+          continue
+        fi
+        # Multi-value directives (LocalForward, RemoteForward, DynamicForward, IdentityFile) append directly;
+        # single-value directives only add if key is not already set in the block (unless user chooses).
+        if [[ "$key" =~ ^(LocalForward|RemoteForward|DynamicForward|IdentityFile)$ ]] || \
+           ! grep -Eq "^[[:space:]]*${key}[[:space:]]+" < <(printf '%s\n' "$existing_block"); then
+          insert_ssh_directive "$local_cfg" "$host_line" "$line_trimmed"
+          existing_block+=$'\n'"  $line_trimmed"
+          echo "SSH: merged '${line_trimmed}' into '${host_line}' in $local_cfg"
+        elif [[ "$CONFLICT_MODE" == "ask" && -t 0 ]]; then
+          local ans
+          read -r -p "SSH '${host_line}' directive '${key}' conflict (backup has '${line_trimmed}'). [K]eep local or [a]dd? " ans
+          if [[ "${ans:-K}" =~ ^[Aa]$ ]]; then
+            insert_ssh_directive "$local_cfg" "$host_line" "$line_trimmed"
+            existing_block+=$'\n'"  $line_trimmed"
+          fi
+        fi
+      done 3<<< "$block"
       return 0
     fi
-    if [[ -t 0 && -f "$local_cfg" && -n "$host_line" ]]; then
+    if [[ "$CONFLICT_MODE" == "ask" && -t 0 && -f "$local_cfg" && -n "$host_line" ]]; then
       local ans
       read -r -p "SSH block '${host_line}' not in $local_cfg. [A]dd to config.local or [s]kip? " ans
       [[ "${ans:-A}" =~ ^[Ss]$ ]] && return 0
@@ -232,7 +277,7 @@ merge_ssh_hosts() {
     echo "SSH: added '${host_line:-global options}' -> $local_cfg"
   }
 
-  while IFS= read -r line || [[ -n "$line" ]]; do
+  while IFS= read -r -u 3 line || [[ -n "$line" ]]; do
     if [[ "$line" =~ ^[[:space:]]*(Host|Match)[[:space:]]+ ]]; then
       flush_ssh_block
       block="$line"
@@ -240,7 +285,7 @@ merge_ssh_hosts() {
     else
       block="${block:+${block}$'\n'}${line}"
     fi
-  done < "$old_cfg"
+  done 3< "$old_cfg"
   flush_ssh_block
 }
 
@@ -274,7 +319,7 @@ merge_mise_tools() {
   [[ -n "$old_tools" ]] || return 0
 
   local line tool old_val new_val choice
-  while IFS= read -r line; do
+  while IFS= read -r -u 3 line; do
     tool="${line%%=*}"
     tool="${tool//[[:space:]]/}"
     old_val="${line#*=}"
@@ -314,7 +359,7 @@ merge_mise_tools() {
       fi
       printf '%s = %s\n' "$tool" "$old_val" >> "$local_cfg"
     fi
-  done <<< "$old_tools"
+  done 3<<< "$old_tools"
 }
 
 if (( ! DRY_RUN )) && [[ -L "$HOME/.config/mise" ]]; then
@@ -362,7 +407,7 @@ merge_git_config() {
   ! grep -Fq "path = ~/.gitconfig.local" "$old_cfg" 2>/dev/null || return 0
 
   local line key old_val new_val choice
-  while IFS= read -r line; do
+  while IFS= read -r -u 3 line; do
     [[ -z "$line" || "$line" != *=* ]] && continue
     key="${line%%=*}"
     old_val="${line#*=}"
@@ -391,7 +436,7 @@ merge_git_config() {
       touch "$local_cfg"
       git config -f "$local_cfg" --add "$key" "$old_val"
     fi
-  done < <(git config -f "$old_cfg" --list 2>/dev/null || true)
+  done 3< <(git config -f "$old_cfg" --list 2>/dev/null || true)
 }
 
 if (( ! DRY_RUN )) && [[ ! -f "$HOME/.gitconfig.local" ]]; then
@@ -420,8 +465,82 @@ if [[ -d "$DOTRUN/configs/nvim" ]]; then
 fi
 
 # TUIOS
-[[ -f "$DOTRUN/configs/tuios/config.toml" ]] && \
+merge_tuios_toml() {
+  local old_cfg="$1" new_cfg="$2" override_cfg="$3"
+  [[ -f "$old_cfg" ]] || return 0
+
+  local cur_sec="" line key old_val new_val choice
+  while IFS= read -r -u 3 line; do
+    if [[ "$line" =~ ^\[([A-Za-z0-9_.-]+)\] ]]; then
+      cur_sec="${BASH_REMATCH[1]}"
+      continue
+    fi
+    [[ -z "$cur_sec" ]] && continue
+    [[ "$line" =~ ^[[:space:]]*([A-Za-z0-9_.-]+)[[:space:]]*=[[:space:]]*(.+)$ ]] || continue
+    key="${BASH_REMATCH[1]}"
+    old_val="${BASH_REMATCH[2]}"
+    old_val="${old_val%%[[:space:]]#*}"
+    old_val="${old_val%"${old_val##*[![:space:]]}"}"
+
+    if [[ -f "$override_cfg" ]] && awk -v s="$cur_sec" -v k="$key" '
+      $0 == "[" s "]" { in_s=1; next }
+      /^\[/ { in_s=0 }
+      in_s && $0 ~ "^[[:space:]]*" k "[[:space:]]*=" { found=1; exit }
+      END { exit !found }
+    ' "$override_cfg"; then
+      continue
+    fi
+
+    new_val="$(awk -v s="$cur_sec" -v k="$key" '
+      $0 == "[" s "]" { in_s=1; next }
+      /^\[/ { in_s=0 }
+      in_s && $0 ~ "^[[:space:]]*" k "[[:space:]]*=" {
+        sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]]+#.*/, ""); sub(/[[:space:]]+$/, ""); print; exit
+      }
+    ' "$new_cfg")"
+
+    if [[ -z "$new_val" ]]; then
+      choice="e"
+      echo "TUIOS: preserving '${cur_sec}.${key} = ${old_val}' -> $override_cfg"
+    elif [[ "$old_val" == "$new_val" ]]; then
+      continue
+    elif [[ "$CONFLICT_MODE" == "ask" && -t 0 ]]; then
+      local ans
+      read -r -p "TUIOS '${cur_sec}.${key}' conflict: existing=${old_val} vs dotrun=${new_val}. Keep [E]xisting or use [d]otrun? " ans
+      [[ "${ans:-E}" =~ ^[Dd]$ ]] && choice="d" || choice="e"
+    elif [[ "$CONFLICT_MODE" == "dotrun" ]]; then
+      choice="d"
+    else
+      choice="e"
+      echo "TUIOS: conflict for '${cur_sec}.${key}' (existing=${old_val} vs dotrun=${new_val}); keeping existing in $override_cfg"
+    fi
+
+    if [[ "$choice" == "e" ]]; then
+      mkdir -p "$(dirname "$override_cfg")"
+      if [[ ! -f "$override_cfg" ]] || ! grep -Fqx "[$cur_sec]" "$override_cfg"; then
+        printf '\n[%s]\n' "$cur_sec" >> "$override_cfg"
+      fi
+      local tmp_tuios
+      tmp_tuios="$(mktemp)"
+      awk -v s="$cur_sec" -v k="$key" -v v="$old_val" '
+        BEGIN { in_s=0; inserted=0 }
+        /^\[/ {
+          if (in_s && !inserted) { print k " = " v; inserted=1 }
+          in_s = ($0 == "[" s "]")
+        }
+        { print }
+        END { if (in_s && !inserted) { print k " = " v } }
+      ' "$override_cfg" > "$tmp_tuios"
+      mv "$tmp_tuios" "$override_cfg"
+    fi
+  done 3< "$old_cfg"
+}
+
+if [[ -f "$DOTRUN/configs/tuios/config.toml" ]]; then
   link "$DOTRUN/configs/tuios/config.toml" "$HOME/.config/tuios/config.toml"
+  TUIOS_BAK="$(latest_backup "$HOME/.config/tuios/config.toml")"
+  [[ -n "$TUIOS_BAK" ]] && merge_tuios_toml "$TUIOS_BAK" "$DOTRUN/configs/tuios/config.toml" "$HOME/.config/tuios/local.override.toml"
+fi
 [[ -f "$DOTRUN/configs/tuios/local.${OS_TAG}.toml" ]] && \
   link "$DOTRUN/configs/tuios/local.${OS_TAG}.toml" "$HOME/.config/tuios/local.toml"
 

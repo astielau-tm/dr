@@ -123,6 +123,7 @@ for local_file in \
   "$HOME/.gitconfig.local" \
   "$HOME/.ssh/config.local" \
   "$HOME/.config/mise/config.local.toml" \
+  "$HOME/.config/tuios/local.override.toml" \
   "$HOME/.config/dotrun/hosts.local"; do
   [[ -f "$local_file" ]] && echo "Preserved local override: $local_file"
 done

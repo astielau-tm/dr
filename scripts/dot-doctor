@@ -273,3 +273,24 @@ if command -v mise >/dev/null 2>&1 && [[ -f "$HOME/.config/mise/config.toml" ]];
     echo "OK: All configured Mise tools are installed"
   fi
 fi
+
+echo -e "\n=== Symlink & KUBECONFIG Health Check ==="
+BROKEN_LINKS=0
+for check_dir in "$HOME/.ssh" "$HOME/.config"; do
+  [[ -d "$check_dir" ]] || continue
+  while IFS= read -r l; do
+    if [[ -L "$l" && ! -e "$l" ]]; then
+      echo "WARN: Broken symlink: $l -> $(readlink "$l" || true)"
+      BROKEN_LINKS=1
+    fi
+  done < <(find "$check_dir" -maxdepth 3 -type l 2>/dev/null || true)
+done
+(( BROKEN_LINKS == 0 )) && echo "OK: No broken symlinks under ~/.ssh or ~/.config"
+
+if [[ -n "${KUBECONFIG:-}" ]]; then
+  IFS=':' read -ra _kcs <<< "$KUBECONFIG"
+  for _kc in "${_kcs[@]}"; do
+    [[ -z "$_kc" ]] && continue
+    [[ -f "$_kc" ]] || echo "WARN: KUBECONFIG entry missing: $_kc"
+  done
+fi

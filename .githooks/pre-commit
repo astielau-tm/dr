@@ -26,6 +26,11 @@ while IFS= read -r f; do
         zsh -n "$REPO_ROOT/$f"
       fi
       ;;
+    configs/nvim/*.lua)
+      if command -v stylua >/dev/null 2>&1; then
+        stylua --check "$REPO_ROOT/$f"
+      fi
+      ;;
   esac
 done < <(git diff --cached --name-only --diff-filter=ACMR)
 

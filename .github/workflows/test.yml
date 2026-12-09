@@ -31,9 +31,12 @@ jobs:
             shellcheck -S warning "$f"
           done
 
-      - name: Check Neovim init.lua syntax
+      - name: Check Neovim Lua formatting and init.lua
         if: runner.os == 'Linux'
         run: |
+          if command -v stylua >/dev/null 2>&1; then
+            stylua --check configs/nvim/
+          fi
           if command -v nvim >/dev/null 2>&1; then
             nvim --headless -u configs/nvim/init.lua +qa || true
           fi

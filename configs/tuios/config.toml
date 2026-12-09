@@ -1,5 +1,5 @@
 # Optional machine-specific overrides (the "?" prefix means TUIOS won't complain if missing)
-include = ["?local.toml"]
+include = ["?local.toml", "?local.override.toml"]
 
 # ============================================================================
 # 1. Appearance, Layout & Performance

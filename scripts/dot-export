@@ -39,6 +39,7 @@ for rel in \
   ".ssh/config.local" \
   ".ssh/config.secretive" \
   ".config/mise/config.local.toml" \
+  ".config/tuios/local.override.toml" \
   ".config/dotrun/hosts.local" \
   ".drrc"; do
   [[ -f "$HOME/$rel" ]] && REL_FILES+=("$rel")

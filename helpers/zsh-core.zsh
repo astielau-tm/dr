@@ -27,6 +27,17 @@ if [[ "${DOTRUN_IDLE_TIMEOUT:-0}" == "1" ]]; then
   export TMOUT="${DOTRUN_TMOUT:-900}"
 fi
 
+# Combine ~/.kube/config and ~/.kube/*.config into KUBECONFIG (if not already set)
+if [[ -z "${KUBECONFIG:-}" ]]; then
+  _kubeconfigs=()
+  [[ -f "$HOME/.kube/config" ]] && _kubeconfigs+=("$HOME/.kube/config")
+  for _kc in "$HOME/.kube"/*.config(N); do
+    [[ -f "$_kc" ]] && _kubeconfigs+=("$_kc")
+  done
+  (( $#_kubeconfigs )) && export KUBECONFIG="${(j.:.)_kubeconfigs}"
+  unset _kubeconfigs _kc
+fi
+
 # Guarded tool initializations (lazy-load kubectl completion to keep startup fast)
 if (( $+commands[kubectl] )); then
   kubectl() {
