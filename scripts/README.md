@@ -19,4 +19,6 @@ Executable setup, installation, maintenance, and diagnostic scripts (added to `P
 | `dot-uninstall` | Removes dotrun symlinks & `~/.zshrc` hook, and optionally restores backups | `--restore-backups`, `-n`/`--dry-run`, `-y`/`--yes` |
 | `dot-bench` | Benchmarks interactive Zsh startup latency across N runs | `-n <runs>` |
 | `dot-release` | Bumps `dotrun.collection.yml` & `CHANGELOG.md`, runs checks, and creates signed `vX.Y.Z` tag | `-n`/`--dry-run` |
+| `dot-export` | Exports local override files to an encrypted `age`/`gpg` archive | `-o <file>`, `-n`/`--dry-run` |
+| `dot-import` | Restores local override files from an encrypted `dot-export` archive | `-n`/`--dry-run`, `-y`/`--yes` |
 | `hosts-sync` | Idempotently syncs or removes `# BEGIN DOTRUN` block in `/etc/hosts` (substitutes `{host}`) | `--host`, `--remove`, `-n`/`--dry-run`, `DOTRUN_HOST` |

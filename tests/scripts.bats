@@ -349,6 +349,22 @@ EOF
   [[ "$output" == *"Dry-run:"* ]]
 }
 
+@test "dot-export and dot-import support --dry-run and fail safely on missing inputs" {
+  echo "[user]" > "$HOME/.gitconfig.local"
+  run "$REPO_ROOT/scripts/dot-export" --dry-run -o "$BATS_TEST_TMPDIR/out.enc"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *".gitconfig.local"* ]]
+  [[ "$output" == *"Dry-run:"* ]]
+
+  run "$REPO_ROOT/scripts/dot-import" "$BATS_TEST_TMPDIR/missing.enc"
+  [ "$status" -ne 0 ]
+
+  touch "$BATS_TEST_TMPDIR/fake.enc"
+  run "$REPO_ROOT/scripts/dot-import" "$BATS_TEST_TMPDIR/fake.enc" --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Dry-run:"* ]]
+}
+
 @test "dot-release validates semver and supports --dry-run" {
   run "$REPO_ROOT/scripts/dot-release" "not-a-version"
   [ "$status" -ne 0 ]

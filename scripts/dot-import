@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Restore untracked local override files from an encrypted dot-export archive.
+# Usage: dot-import <encrypted-file> [-n|--dry-run] [-y|--yes] [-h|--help]
+set -euo pipefail
+
+IN_FILE=""
+DRY_RUN=0
+AUTO_YES=0
+
+usage() {
+  cat <<EOF
+Usage: $0 <encrypted-file> [OPTIONS]
+   or: dr dot-import <encrypted-file> [OPTIONS]
+
+Decrypts an archive created by dot-export (using 'age' or 'gpg') and extracts
+local override files into \$HOME.
+
+Options:
+  -n, --dry-run   Verify file and show target directory without extracting
+  -y, --yes       Extract without confirmation prompt
+  -h, --help      Show this help message
+EOF
+}
+
+while (( $# > 0 )); do
+  case "$1" in
+    -n|--dry-run) DRY_RUN=1; shift ;;
+    -y|--yes)     AUTO_YES=1; shift ;;
+    -h|--help)    usage; exit 0 ;;
+    -*)           echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
+    *)            IN_FILE="$1"; shift ;;
+  esac
+done
+
+if [[ -z "$IN_FILE" || ! -f "$IN_FILE" ]]; then
+  echo "Error: Encrypted archive file not found: '${IN_FILE:-none}'." >&2
+  usage >&2
+  exit 1
+fi
+
+if (( DRY_RUN )); then
+  echo "Dry-run: would decrypt $IN_FILE and extract into $HOME"
+  exit 0
+fi
+
+if (( ! AUTO_YES )); then
+  if [[ ! -t 0 ]]; then
+    echo "Error: Non-interactive shell requires --yes or --dry-run." >&2
+    exit 1
+  fi
+  read -r -p "Decrypt $IN_FILE and extract local overrides into $HOME? [y/N] " ans
+  [[ "$ans" =~ ^[Yy]$ ]] || { echo "Aborted."; exit 0; }
+fi
+
+if command -v age >/dev/null 2>&1 && head -c 15 "$IN_FILE" 2>/dev/null | grep -q "age-encryption"; then
+  age -d "$IN_FILE" | tar -C "$HOME" -xzf -
+elif command -v gpg >/dev/null 2>&1; then
+  gpg -d "$IN_FILE" | tar -C "$HOME" -xzf -
+else
+  echo "Error: Install 'age' or 'gpg' to decrypt $IN_FILE." >&2
+  exit 1
+fi
+
+[[ -d "$HOME/.ssh" ]] && chmod 700 "$HOME/.ssh"
+chmod 600 "$HOME/.ssh/config.local" "$HOME/.ssh/config.secretive" 2>/dev/null || true
+echo "Restored local overrides into $HOME."
