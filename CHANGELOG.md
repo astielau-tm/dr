@@ -2,6 +2,12 @@
 
 All notable changes to this DotRun collection are documented in this file.
 
+## [0.3.3] - 2026-12-09
+
+### Changed
+- fix: avoid SC2337 pipefail race with grep -q across scripts
+- feat: dynamic MISE_ENV, --mise-profile all, and setup next-steps
+
 ## [0.3.2] - 2026-12-09
 
 ### Changed
