@@ -368,7 +368,7 @@ merge_git_config() {
     old_val="${line#*=}"
     [[ "$key" != *.* || "$key" == "include.path" ]] && continue
 
-    if [[ -f "$local_cfg" ]] && git config -f "$local_cfg" --get-all "$key" 2>/dev/null | grep -Fqx "$old_val"; then
+    if [[ -f "$local_cfg" ]] && grep -Fqx "$old_val" < <(git config -f "$local_cfg" --get-all "$key" 2>/dev/null || true); then
       continue
     fi
 

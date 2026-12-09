@@ -71,7 +71,7 @@ register_collection() {
     echo "Error: dr is not installed. Run with --dr first." >&2
     return 1
   fi
-  if dr -col list 2>/dev/null | grep -qE "\\b${col_name}\\b"; then
+  if grep -qE "\\b${col_name}\\b" < <(dr -col list 2>/dev/null || true); then
     echo "OK: Collection '${col_name}' is already registered with dr."
     return 0
   fi
@@ -197,7 +197,7 @@ if ! command -v dr >/dev/null 2>&1 && confirm "Install dotrun (dr) CLI?"; then
 fi
 
 COL_NAME="$(collection_name)"
-if command -v dr >/dev/null 2>&1 && ! dr -col list 2>/dev/null | grep -qE "\\b${COL_NAME}\\b"; then
+if command -v dr >/dev/null 2>&1 && ! grep -qE "\\b${COL_NAME}\\b" < <(dr -col list 2>/dev/null || true); then
   if confirm "Register this collection with dr (dr -col add https://github.com/astielau-tm/dr)?"; then
     register_collection
   fi

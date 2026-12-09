@@ -67,7 +67,7 @@ extract_verified_tar() {
 tmp_tar="$(mktemp)"
 trap 'rm -f "$tmp_tar"' EXIT
 
-if command -v age >/dev/null 2>&1 && head -c 15 "$IN_FILE" 2>/dev/null | grep -q "age-encryption"; then
+if command -v age >/dev/null 2>&1 && grep -q "age-encryption" < <(head -c 15 "$IN_FILE" 2>/dev/null || true); then
   age -d -o "$tmp_tar" "$IN_FILE"
 elif command -v gpg >/dev/null 2>&1; then
   gpg -d "$IN_FILE" > "$tmp_tar"

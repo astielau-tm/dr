@@ -5,7 +5,7 @@ set -euo pipefail
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 
 # 1. Block accidental private keys in staged changes
-if git diff --cached --diff-filter=ACMR -U0 | grep -qE '^\+.*BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY'; then
+if grep -qE '^\+.*BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY' < <(git diff --cached --diff-filter=ACMR -U0); then
   echo "ERROR: Private key material detected in staged changes. Commit blocked." >&2
   exit 1
 fi

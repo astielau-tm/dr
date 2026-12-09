@@ -30,7 +30,7 @@ if ! command -v dr >/dev/null 2>&1; then
   (( rc == 0 )) || exit "$rc"
 fi
 
-if ! dr -col list 2>/dev/null | grep -qE "\\b${COLLECTION_NAME}\\b"; then
+if ! grep -qE "\\b${COLLECTION_NAME}\\b" < <(dr -col list 2>/dev/null || true); then
   DR_CORE="${DR_CORE:-$HOME/.local/share/dotrun/core}" dr -col add "$COLLECTION_URL"
 fi
 

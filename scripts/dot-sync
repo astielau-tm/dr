@@ -36,7 +36,7 @@ COL_NAME="$(awk -F': *' '/^name:/{print $2; exit}' "$DOTRUN/dotrun.collection.ym
 
 if (( DRY_RUN )); then
   [[ -d "$DOTRUN/.git" ]] && echo "Dry-run: would run git -C $DOTRUN pull --rebase --autostash"
-  if command -v dr >/dev/null 2>&1 && dr -col list 2>/dev/null | grep -qE "\\b${COL_NAME}\\b"; then
+  if command -v dr >/dev/null 2>&1 && grep -qE "\\b${COL_NAME}\\b" < <(dr -col list 2>/dev/null || true); then
     echo "Dry-run: would run dr -col sync && dr -col update $COL_NAME"
   fi
   (( RUN_INSTALL )) && echo "Dry-run: would run $DOTRUN/scripts/install.sh --no-zsh"
@@ -48,7 +48,7 @@ if [[ -d "$DOTRUN/.git" ]]; then
   git -C "$DOTRUN" pull --rebase --autostash
 fi
 
-if command -v dr >/dev/null 2>&1 && dr -col list 2>/dev/null | grep -qE "\\b${COL_NAME}\\b"; then
+if command -v dr >/dev/null 2>&1 && grep -qE "\\b${COL_NAME}\\b" < <(dr -col list 2>/dev/null || true); then
   DR_CORE="${DR_CORE:-$HOME/.local/share/dotrun/core}" dr -col sync
   DR_CORE="${DR_CORE:-$HOME/.local/share/dotrun/core}" dr -col update "$COL_NAME"
 fi
