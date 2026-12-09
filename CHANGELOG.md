@@ -2,6 +2,11 @@
 
 All notable changes to this DotRun collection are documented in this file.
 
+## [0.3.4] - 2026-12-09
+
+### Changed
+- feat: semantic SSH/TUIOS merges, Ctrl+C-safe link diff, and KUBECONFIG
+
 ## [0.3.3] - 2026-12-09
 
 ### Changed
