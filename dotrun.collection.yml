@@ -2,7 +2,7 @@
 # This file defines collection properties for version tracking and distribution
 
 name: astielau-tm
-version: 0.3.0
+version: 0.3.1
 description: My collection of dot run scripts and stuff
 author: André Stielau
 repository: https://github.com/astielau-tm/dr
