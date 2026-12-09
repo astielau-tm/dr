@@ -13,3 +13,12 @@ Application and system configurations managed by `scripts/install.sh`.
 | `tuios/` | `~/.config/tuios/config.toml`, `~/.config/tuios/local.toml` | Symlink (core) | OS-specific theme overrides (`local.mac.toml`, `local.ubuntu.toml`) |
 | `zsh/` | Reference template (not symlinked) | Reference | `install.sh` appends `helpers/init.zsh` hook to `~/.zshrc` |
 | `iterm2/` | `com.googlecode.iterm2.plist` | Manual import | Optional iTerm2 profile preferences for macOS |
+
+### Multi-Identity Git (`includeIf`)
+
+To use separate Git identities or signing keys per directory, add an `[includeIf]` block to `~/.gitconfig.local`:
+
+```ini
+[includeIf "gitdir:~/personal/"]
+  path = ~/.gitconfig.personal
+```

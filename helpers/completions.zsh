@@ -111,6 +111,21 @@ if (( $+functions[compdef] )); then
       ':version:'
   }
 
+  _dotrun_export() {
+    _arguments \
+      '-o[Output encrypted archive]:file:_files' \
+      '(-n --dry-run)'{-n,--dry-run}'[Preview without creating archive]' \
+      '(-h --help)'{-h,--help}'[Show help]'
+  }
+
+  _dotrun_import() {
+    _arguments \
+      '(-n --dry-run)'{-n,--dry-run}'[Preview without extracting]' \
+      '(-y --yes)'{-y,--yes}'[Extract without prompting]' \
+      '(-h --help)'{-h,--help}'[Show help]' \
+      ':archive:_files'
+  }
+
   compdef _dotrun_setup setup.sh
   compdef _dotrun_install install.sh
   compdef _dotrun_doctor dot-doctor
@@ -122,4 +137,6 @@ if (( $+functions[compdef] )); then
   compdef _dotrun_ssh_rotate ssh-rotate-keys
   compdef _dotrun_bench dot-bench
   compdef _dotrun_release dot-release
+  compdef _dotrun_export dot-export
+  compdef _dotrun_import dot-import
 fi

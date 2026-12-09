@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Export untracked local override files into an encrypted archive (age or gpg).
+# Usage: dot-export [-o <output-file>] [-n|--dry-run] [-h|--help]
+set -euo pipefail
+
+OUT_FILE="${HOME}/dotrun-local-$(date +%Y%m%d).tar.gz.enc"
+DRY_RUN=0
+
+usage() {
+  cat <<EOF
+Usage: $0 [OPTIONS]
+   or: dr dot-export [OPTIONS]
+
+Packages untracked local override files (~/.gitconfig.local, ~/.ssh/config.local,
+~/.config/mise/config.local.toml, ~/.config/dotrun/hosts.local, ~/.drrc,
+~/.ssh/config.secretive) into an encrypted archive using 'age' or 'gpg'.
+Never exports private SSH keys and never writes plaintext archives.
+
+Options:
+  -o <file>       Output encrypted file (default: ~/dotrun-local-YYYYMMDD.tar.gz.enc)
+  -n, --dry-run   List files that would be exported without creating an archive
+  -h, --help      Show this help message
+EOF
+}
+
+while (( $# > 0 )); do
+  case "$1" in
+    -o)           OUT_FILE="${2:?Missing -o value}"; shift 2 ;;
+    -n|--dry-run) DRY_RUN=1; shift ;;
+    -h|--help)    usage; exit 0 ;;
+    *)            echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
+  esac
+done
+
+REL_FILES=()
+for rel in \
+  ".gitconfig.local" \
+  ".ssh/config.local" \
+  ".ssh/config.secretive" \
+  ".config/mise/config.local.toml" \
+  ".config/dotrun/hosts.local" \
+  ".drrc"; do
+  [[ -f "$HOME/$rel" ]] && REL_FILES+=("$rel")
+done
+
+if (( ${#REL_FILES[@]} == 0 )); then
+  echo "No local override files found to export."
+  exit 0
+fi
+
+echo "Local override files (${#REL_FILES[@]}):"
+for rel in "${REL_FILES[@]}"; do
+  echo "  ~/$rel"
+done
+
+if (( DRY_RUN )); then
+  echo "Dry-run: would encrypt to $OUT_FILE"
+  exit 0
+fi
+
+if command -v age >/dev/null 2>&1; then
+  tar -C "$HOME" -czf - "${REL_FILES[@]}" | age -p -o "$OUT_FILE"
+elif command -v gpg >/dev/null 2>&1; then
+  tar -C "$HOME" -czf - "${REL_FILES[@]}" | gpg --symmetric --cipher-algo AES256 -o "$OUT_FILE"
+else
+  echo "Error: Neither 'age' nor 'gpg' is installed; refusing unencrypted export." >&2
+  exit 1
+fi
+
+chmod 600 "$OUT_FILE"
+echo "Encrypted export written to $OUT_FILE (mode 600)."
