@@ -2,6 +2,11 @@
 
 All notable changes to this DotRun collection are documented in this file.
 
+## [0.3.2] - 2026-12-09
+
+### Changed
+- test: include bash/date/chmod in no-enc-bin so dot-export runs without BW01
+
 ## [0.3.1] - 2026-12-09
 
 ### Changed
