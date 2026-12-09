@@ -343,6 +343,21 @@ EOF
   [[ "$output" == *"macOS-only"* ]]
 }
 
+@test "dot-sync --dry-run previews update steps without modifying anything" {
+  run "$REPO_ROOT/scripts/dot-sync" --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Dry-run:"* ]]
+}
+
+@test "dot-release validates semver and supports --dry-run" {
+  run "$REPO_ROOT/scripts/dot-release" "not-a-version"
+  [ "$status" -ne 0 ]
+
+  run "$REPO_ROOT/scripts/dot-release" "9.9.9" --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Dry-run: would set version: 9.9.9"* ]]
+}
+
 @test "dot-bench -n 1 runs interactive zsh startup benchmark" {
   if ! command -v zsh >/dev/null 2>&1; then
     skip "zsh not installed"

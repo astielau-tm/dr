@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Bump dotrun.collection.yml & CHANGELOG.md, run checks, commit, and create a signed vX.Y.Z tag.
+# Usage: dot-release <X.Y.Z> [--dry-run] [-h|--help]
+set -euo pipefail
+
+DOTRUN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DRY_RUN=0
+VERSION=""
+
+usage() {
+  cat <<EOF
+Usage: $0 <X.Y.Z> [--dry-run]
+   or: dr dot-release <X.Y.Z> [--dry-run]
+
+Validates semver, runs shellcheck & bats tests, bumps version in
+dotrun.collection.yml and CHANGELOG.md, commits, and creates signed tag vX.Y.Z.
+
+Options:
+  -n, --dry-run   Preview release steps without modifying files or git
+  -h, --help      Show this help message
+EOF
+}
+
+while (( $# > 0 )); do
+  case "$1" in
+    -n|--dry-run) DRY_RUN=1; shift ;;
+    -h|--help)    usage; exit 0 ;;
+    -*)           echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
+    *)            VERSION="${1#v}"; shift ;;
+  esac
+done
+
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Error: Version must be semver X.Y.Z (got '${VERSION:-empty}')." >&2
+  exit 1
+fi
+
+TAG="v${VERSION}"
+if git -C "$DOTRUN" rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
+  echo "Error: Tag $TAG already exists." >&2
+  exit 1
+fi
+
+if (( ! DRY_RUN )) && [[ -n "$(git -C "$DOTRUN" status --porcelain)" ]]; then
+  echo "Error: Working tree is not clean. Commit or stash changes first." >&2
+  exit 1
+fi
+
+if command -v shellcheck >/dev/null 2>&1; then
+  for f in "$DOTRUN/bootstrap.sh" "$DOTRUN"/scripts/* "$DOTRUN/.githooks/pre-commit"; do
+    [[ "$f" == *.md ]] && continue
+    shellcheck -S warning "$f"
+  done
+fi
+
+if [[ -z "${BATS_TEST_FILENAME:-}" ]] && command -v bats >/dev/null 2>&1 && [[ -d "$DOTRUN/tests" ]]; then
+  bats "$DOTRUN/tests/"
+fi
+
+if (( DRY_RUN )); then
+  echo "Dry-run: would set version: $VERSION in dotrun.collection.yml"
+  echo "Dry-run: would prepend ## [$VERSION] - $(date +%Y-%m-%d) to CHANGELOG.md"
+  echo "Dry-run: would commit and create signed tag $TAG"
+  exit 0
+fi
+
+tmp_yml="$(mktemp)"
+awk -v v="$VERSION" '/^version:/{print "version: " v; next} {print}' "$DOTRUN/dotrun.collection.yml" > "$tmp_yml"
+mv "$tmp_yml" "$DOTRUN/dotrun.collection.yml"
+
+if ! grep -Fq "## [$VERSION]" "$DOTRUN/CHANGELOG.md"; then
+  prev_tag="$(git -C "$DOTRUN" describe --tags --abbrev=0 2>/dev/null || true)"
+  notes=""
+  if [[ -n "$prev_tag" ]]; then
+    notes="$(git -C "$DOTRUN" log "${prev_tag}..HEAD" --pretty=format:'- %s' || true)"
+  fi
+  [[ -z "$notes" ]] && notes="- Release $TAG"
+
+  tmp_cl="$(mktemp)"
+  awk -v v="$VERSION" -v d="$(date +%Y-%m-%d)" -v n="$notes" '
+    /^## \[/ && !done {
+      print "## [" v "] - " d
+      print ""
+      print "### Changed"
+      print n
+      print ""
+      done=1
+    }
+    { print }
+  ' "$DOTRUN/CHANGELOG.md" > "$tmp_cl"
+  mv "$tmp_cl" "$DOTRUN/CHANGELOG.md"
+fi
+
+git -C "$DOTRUN" add dotrun.collection.yml CHANGELOG.md
+git -C "$DOTRUN" commit -m "chore(release): $TAG"
+git -C "$DOTRUN" tag -s "$TAG" -m "$TAG"
+
+echo "Released $TAG locally. Push with:"
+echo "  git push && git push origin $TAG"

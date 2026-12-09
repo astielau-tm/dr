@@ -97,13 +97,29 @@ if (( $+functions[compdef] )); then
       '(-h --help)'{-h,--help}'[Show help]'
   }
 
+  _dotrun_sync() {
+    _arguments \
+      '--no-install[Skip re-running install.sh --no-zsh]' \
+      '(-n --dry-run)'{-n,--dry-run}'[Preview without modifying anything]' \
+      '(-h --help)'{-h,--help}'[Show help]'
+  }
+
+  _dotrun_release() {
+    _arguments \
+      '(-n --dry-run)'{-n,--dry-run}'[Preview without modifying files or git]' \
+      '(-h --help)'{-h,--help}'[Show help]' \
+      ':version:'
+  }
+
   compdef _dotrun_setup setup.sh
   compdef _dotrun_install install.sh
   compdef _dotrun_doctor dot-doctor
+  compdef _dotrun_sync dot-sync
   compdef _dotrun_clean dot-clean-backups
   compdef _dotrun_uninstall dot-uninstall
   compdef _dotrun_hosts hosts-sync
   compdef _dotrun_ssh_init ssh-init-keys
   compdef _dotrun_ssh_rotate ssh-rotate-keys
   compdef _dotrun_bench dot-bench
+  compdef _dotrun_release dot-release
 fi
