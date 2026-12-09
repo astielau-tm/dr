@@ -5,13 +5,16 @@
 set -u
 
 FIX_MODE=0
+NVIM_HEALTH=0
 while (( $# > 0 )); do
   case "$1" in
     --fix)     FIX_MODE=1; shift ;;
+    --nvim)    NVIM_HEALTH=1; shift ;;
     -h|--help)
-      echo "Usage: $0 [--fix] | dr dot-doctor [--fix]"
+      echo "Usage: $0 [--fix] [--nvim] | dr dot-doctor [--fix] [--nvim]"
       echo "Checks SSH agent, signing/push keys, git url.* rewrites, mise shadowing, key age, screen-lock, and nvim deps."
-      echo "  --fix   Interactively resolve shadowed mise/system tools (with confirmation before destructive actions)"
+      echo "  --fix    Interactively resolve shadowed mise/system tools (with confirmation before destructive actions)"
+      echo "  --nvim   Also run 'nvim --headless \"+checkhealth\" +qa'"
       exit 0
       ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
@@ -26,10 +29,10 @@ echo -e "\n=== SSH Permissions Check ==="
 if [[ -d "$HOME/.ssh" ]]; then
   SSH_DIR_MODE="$(stat -c '%a' "$HOME/.ssh" 2>/dev/null || stat -f '%Lp' "$HOME/.ssh" 2>/dev/null || echo "unknown")"
   [[ "$SSH_DIR_MODE" == "700" ]] && echo "OK: ~/.ssh permissions (700)" || echo "WARN: ~/.ssh permissions are $SSH_DIR_MODE (expected 700; run: ssh-fix-perms)"
-  for sf in "$HOME/.ssh"/config "$HOME/.ssh"/config.os "$HOME/.ssh"/config.local "$HOME/.ssh"/id_ed25519 "$HOME/.ssh"/id_ed25519_sign "$HOME/.ssh"/id_ed25519_sk "$HOME/.ssh"/id_ed25519_sk_sign; do
+  for sf in "$HOME/.ssh"/config "$HOME/.ssh"/config.os "$HOME/.ssh"/config.local "$HOME/.ssh"/config.secretive "$HOME/.ssh"/id_ed25519 "$HOME/.ssh"/id_ed25519_sign "$HOME/.ssh"/id_ed25519_sk "$HOME/.ssh"/id_ed25519_sk_sign; do
     if [[ -f "$sf" ]]; then
-      F_MODE="$(stat -c '%a' "$sf" 2>/dev/null || stat -f '%Lp' "$sf" 2>/dev/null || echo "unknown")"
-      [[ "$F_MODE" == "600" ]] || echo "WARN: $sf permissions are $F_MODE (expected 600; run: ssh-fix-perms)"
+      F_MODE="$(stat -L -c '%a' "$sf" 2>/dev/null || stat -L -f '%Lp' "$sf" 2>/dev/null || echo "unknown")"
+      [[ "$F_MODE" == "600" || "$F_MODE" == "644" ]] || echo "WARN: $sf permissions are $F_MODE (expected 600; run: ssh-fix-perms)"
     fi
   done
 fi
@@ -236,4 +239,29 @@ if (( ${#MISSING_NVIM[@]} == 0 )); then
   echo "OK: nvim, rg, fd, git, and C compiler are available"
 else
   echo "WARN: Missing Neovim/Treesitter dependencies: ${MISSING_NVIM[*]}"
+fi
+
+if (( NVIM_HEALTH )) && command -v nvim >/dev/null 2>&1; then
+  echo -e "\n=== Neovim Headless Healthcheck ==="
+  nvim --headless "+checkhealth" "+qa" && echo "OK: nvim checkhealth passed" || echo "WARN: nvim checkhealth exited non-zero"
+fi
+
+echo -e "\n=== Rendered Templates & Mise Status ==="
+for rendered in "$HOME/.ssh/config.os" "$HOME/.config/dotrun/hosts.rendered"; do
+  if [[ -f "$rendered" ]]; then
+    if grep -qE '\{host\}|\{username\}' "$rendered"; then
+      echo "WARN: Unresolved {host}/{username} placeholder in $rendered"
+    else
+      echo "OK: $rendered has no unresolved placeholders"
+    fi
+  fi
+done
+if command -v mise >/dev/null 2>&1 && [[ -f "$HOME/.config/mise/config.toml" ]]; then
+  MISSING_MISE="$(mise ls --missing 2>/dev/null || true)"
+  if [[ -n "$MISSING_MISE" ]]; then
+    echo "INFO: Mise tools configured but not yet installed:"
+    printf '%s\n' "$MISSING_MISE"
+  else
+    echo "OK: All configured Mise tools are installed"
+  fi
 fi

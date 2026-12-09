@@ -12,7 +12,10 @@ WITH_SSH_OS=0
 WITH_HOSTS=0
 WITH_ZSH=1
 APPLY_HOSTS=0
+DRY_RUN=0
+CONFLICT_MODE="ask"
 MISE_PROFILES=()
+OVERLAY_DIR=""
 
 usage() {
   cat <<EOF
@@ -23,14 +26,17 @@ Core configs (mise, git, nvim, tuios, starship, base ssh, zsh hook) are linked b
 Work-specific and system-level configs are opt-in:
 
 Options:
-  --host <host>           Value to substitute for {host} (or set DOTRUN_HOST)
-  --user <username>       Value to substitute for {username} (or set DOTRUN_USERNAME)
-  --with-ssh-os           Render and install ~/.ssh/config.os (OS/work SSH hosts & tunnels)
-  --with-hosts            Render host entries to ~/.config/dotrun/hosts.rendered
-  --apply-hosts           Also append missing rendered host entries to /etc/hosts (uses sudo)
-  --mise-profile <name>   Link configs/mise/profiles/<name>.toml -> ~/.config/mise/config.<name>.toml (repeatable)
-  --no-zsh                Do not append dotrun init hook to ~/.zshrc
-  -h, --help              Show this help message
+  --host <host>             Value to substitute for {host} (or set DOTRUN_HOST)
+  --user <username>         Value to substitute for {username} (or set DOTRUN_USERNAME)
+  --with-ssh-os             Render and install ~/.ssh/config.os (OS/work SSH hosts & tunnels)
+  --with-hosts              Render host entries to ~/.config/dotrun/hosts.rendered
+  --apply-hosts             Also append missing rendered host entries to /etc/hosts (uses sudo)
+  --mise-profile <name>     Link configs/mise/profiles/<name>.toml -> ~/.config/mise/config.<name>.toml (repeatable)
+  --overlay <dir>           Apply private overlay dir (e.g. tm-private) to ~/.ssh/config.local & hosts.local
+  --conflict <mode>         Conflict policy: ask (default), dotrun, or existing
+  -n, --dry-run             Preview changes without modifying \$HOME or /etc/hosts
+  --no-zsh                  Do not append dotrun init hook to ~/.zshrc
+  -h, --help                Show this help message
 EOF
 }
 
@@ -42,6 +48,13 @@ while (( $# > 0 )); do
     --with-hosts)    WITH_HOSTS=1; shift ;;
     --apply-hosts)   WITH_HOSTS=1; APPLY_HOSTS=1; shift ;;
     --mise-profile)  MISE_PROFILES+=("${2:?Missing --mise-profile value}"); shift 2 ;;
+    --overlay)       OVERLAY_DIR="${2:?Missing --overlay value}"; shift 2 ;;
+    --conflict)
+      CONFLICT_MODE="${2:?Missing --conflict value}"
+      [[ "$CONFLICT_MODE" =~ ^(ask|dotrun|existing)$ ]] || { echo "Error: --conflict must be ask, dotrun, or existing" >&2; exit 1; }
+      shift 2
+      ;;
+    -n|--dry-run)    DRY_RUN=1; shift ;;
     --no-zsh)        WITH_ZSH=0; shift ;;
     -h|--help)       usage; exit 0 ;;
     *)               echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
@@ -68,6 +81,20 @@ latest_backup() {
 
 link() {
   local src="$1" dst="$2"
+  if (( DRY_RUN )); then
+    if [[ -e "$dst" && ! -L "$dst" ]]; then
+      echo "Dry-run: would back up $dst and link -> $src"
+    elif [[ "$(readlink "$dst" 2>/dev/null || true)" != "$src" ]]; then
+      echo "Dry-run: would link $dst -> $src"
+    fi
+    return 0
+  fi
+
+  if (( DRY_RUN )); then
+    echo "Dry-run: would render ${src#"$DOTRUN"/} -> $dst (mode $mode)"
+    return 0
+  fi
+
   mkdir -p "$(dirname "$dst")"
   if [[ -e "$dst" && ! -L "$dst" ]]; then
     local has_diff=0
@@ -77,6 +104,11 @@ link() {
       diff -rq "$dst" "$src" >/dev/null 2>&1 || has_diff=1
     else
       has_diff=1
+    fi
+
+    if (( has_diff )) && [[ "$CONFLICT_MODE" == "existing" ]]; then
+      echo "Kept existing $dst (--conflict existing)"
+      return 0
     fi
 
     local bak
@@ -91,7 +123,7 @@ link() {
         diff -rq "$bak" "$src" | head -n 25 || true
       fi
 
-      if [[ -t 0 ]]; then
+      if [[ "$CONFLICT_MODE" == "ask" && -t 0 ]]; then
         while true; do
           local ans
           read -r -p "Conflict for $dst: [U]se dotrun (keep backup), [k]eep existing, [d]iff? " ans
@@ -155,6 +187,11 @@ render_template() {
     content="${content//\{username\}/$USER_VAL}"
   fi
 
+  if (( DRY_RUN )); then
+    echo "Dry-run: would render ${src#"$DOTRUN"/} -> $dst (mode $mode)"
+    return 0
+  fi
+
   mkdir -p "$(dirname "$dst")"
   if [[ -L "$dst" ]]; then
     rm -f "$dst"
@@ -208,14 +245,16 @@ merge_ssh_hosts() {
 }
 
 # SSH (base config always; OS/work tunnels opt-in via --with-ssh-os)
-mkdir -p "$HOME/.ssh"
+(( ! DRY_RUN )) && mkdir -p "$HOME/.ssh"
 link "$DOTRUN/configs/ssh/config" "$HOME/.ssh/config"
 SSH_BAK="$(latest_backup "$HOME/.ssh/config")"
 [[ -n "$SSH_BAK" ]] && merge_ssh_hosts "$SSH_BAK" "$HOME/.ssh/config.local"
 if (( WITH_SSH_OS )) && [[ -f "$DOTRUN/configs/ssh/config.${OS_TAG}" ]]; then
   render_template "$DOTRUN/configs/ssh/config.${OS_TAG}" "$HOME/.ssh/config.os" 600
 fi
-"$DOTRUN/scripts/ssh-fix-perms"
+if (( ! DRY_RUN )); then
+  "$DOTRUN/scripts/ssh-fix-perms"
+fi
 
 # Mise (link config.toml & profiles individually so local overrides like config.local.toml stay intact)
 merge_mise_tools() {
@@ -278,7 +317,7 @@ merge_mise_tools() {
   done <<< "$old_tools"
 }
 
-if [[ -L "$HOME/.config/mise" ]]; then
+if (( ! DRY_RUN )) && [[ -L "$HOME/.config/mise" ]]; then
   rm -f "$HOME/.config/mise"
   mkdir -p "$HOME/.config/mise"
 fi
@@ -346,7 +385,7 @@ merge_git_config() {
   done < <(git config -f "$old_cfg" --list 2>/dev/null || true)
 }
 
-if [[ ! -f "$HOME/.gitconfig.local" ]]; then
+if (( ! DRY_RUN )) && [[ ! -f "$HOME/.gitconfig.local" ]]; then
   cat <<'EOF' > "$HOME/.gitconfig.local"
 # Local untracked git identity (not managed by dotrun)
 # [user]
@@ -361,7 +400,7 @@ GIT_BAK="$(latest_backup "$HOME/.gitconfig")"
 
 # Neovim (link per-file so custom local plugins and lazy-lock.json stay intact)
 if [[ -d "$DOTRUN/configs/nvim" ]]; then
-  if [[ -L "$HOME/.config/nvim" ]]; then
+  if (( ! DRY_RUN )) && [[ -L "$HOME/.config/nvim" ]]; then
     rm -f "$HOME/.config/nvim"
     mkdir -p "$HOME/.config/nvim"
   fi
@@ -388,11 +427,16 @@ if (( WITH_HOSTS )); then
   trap 'rm -f "$HOSTS_TMP"' EXIT
   [[ -s "$DOTRUN/configs/hosts/entries.common" ]] && cat "$DOTRUN/configs/hosts/entries.common" >> "$HOSTS_TMP"
   [[ -s "$DOTRUN/configs/hosts/entries.${OS_TAG}" ]] && cat "$DOTRUN/configs/hosts/entries.${OS_TAG}" >> "$HOSTS_TMP"
+  [[ -s "$HOME/.config/dotrun/hosts.local" ]] && cat "$HOME/.config/dotrun/hosts.local" >> "$HOSTS_TMP"
   if [[ -s "$HOSTS_TMP" ]]; then
     render_template "$HOSTS_TMP" "$HOSTS_OUT" 644
     if (( APPLY_HOSTS )); then
-      DOTRUN_HOST="$HOST_VAL" "$DOTRUN/scripts/hosts-sync"
-    else
+      if (( DRY_RUN )); then
+        DOTRUN_HOST="$HOST_VAL" "$DOTRUN/scripts/hosts-sync" --dry-run
+      else
+        DOTRUN_HOST="$HOST_VAL" "$DOTRUN/scripts/hosts-sync"
+      fi
+    elif (( ! DRY_RUN )); then
       echo "Review $HOSTS_OUT and re-run with --apply-hosts (or hosts-sync) to update /etc/hosts."
     fi
   else
@@ -400,18 +444,38 @@ if (( WITH_HOSTS )); then
   fi
 fi
 
+# Private overlay (opt-in via --overlay <dir>, e.g. tm-private)
+if [[ -n "$OVERLAY_DIR" ]]; then
+  if [[ ! -d "$OVERLAY_DIR" ]]; then
+    echo "Error: Overlay directory not found: $OVERLAY_DIR" >&2
+    exit 1
+  fi
+  if [[ -f "$OVERLAY_DIR/configs/ssh/config.${OS_TAG}" ]]; then
+    render_template "$OVERLAY_DIR/configs/ssh/config.${OS_TAG}" "$HOME/.ssh/config.local" 600
+  fi
+  if [[ -f "$OVERLAY_DIR/configs/hosts/entries.${OS_TAG}" ]]; then
+    render_template "$OVERLAY_DIR/configs/hosts/entries.${OS_TAG}" "$HOME/.config/dotrun/hosts.local" 644
+  fi
+fi
+
 # Wire ~/.zshrc without symlinking it (uses the actual dotrun path)
 if (( WITH_ZSH )); then
   INIT_LINE="[[ -f \"$DOTRUN/helpers/init.zsh\" ]] && source \"$DOTRUN/helpers/init.zsh\""
   if ! grep -Fq "helpers/init.zsh" "$HOME/.zshrc" 2>/dev/null; then
-    printf "\n%s\n" "$INIT_LINE" >> "$HOME/.zshrc"
-    echo "Added dotrun init hook to ~/.zshrc ($DOTRUN)"
+    if (( DRY_RUN )); then
+      echo "Dry-run: would add dotrun init hook to ~/.zshrc ($DOTRUN)"
+    else
+      printf "\n%s\n" "$INIT_LINE" >> "$HOME/.zshrc"
+      echo "Added dotrun init hook to ~/.zshrc ($DOTRUN)"
+    fi
   fi
 fi
 
 # Make all scripts executable (skip markdown docs)
-for f in "$DOTRUN/scripts/"*; do
-  [[ "$f" == *.md ]] || chmod +x "$f"
-done
+if (( ! DRY_RUN )); then
+  for f in "$DOTRUN/scripts/"*; do
+    [[ "$f" == *.md ]] || chmod +x "$f"
+  done
+fi
 
 echo "Done ($OS_TAG)."

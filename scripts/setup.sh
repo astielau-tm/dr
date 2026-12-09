@@ -17,13 +17,19 @@ Options:
   --dr               Install dotrun (dr) CLI if not already installed
   --register         Register this collection with dr (dr -col add https://github.com/astielau-tm/dr)
   --ubuntu           Install Ubuntu base packages, Neovim, Starship, and zsh handoff
+  --mac              Run brew-free macOS bootstrap (Xcode CLT check, Mise, Zsh plugins)
   --configs          Symlink core dotrun configs (git, nvim, tuios, starship, mise, base ssh, zsh hook)
   --ssh              Generate missing SSH auth & signing keys (via ssh-init-keys)
   --with-ssh-os      Render and install ~/.ssh/config.os (implies --configs)
   --with-hosts       Render hosts entries to ~/.config/dotrun/hosts.rendered (implies --configs)
   --apply-hosts      Append missing rendered hosts entries to /etc/hosts (implies --with-hosts)
   --mise-profile <p> Link configs/mise/profiles/<p>.toml (repeatable, implies --configs)
+  --overlay <dir>    Apply private overlay dir (e.g. tm-private) via install.sh (implies --configs)
+  --conflict <mode>  Conflict policy for install.sh: ask, dotrun, or existing
+  -n, --dry-run      Preview install.sh changes without modifying \$HOME
   --touchid          Enable macOS Touch ID for sudo via /etc/pam.d/sudo_local (macOS only)
+  --secretive        Install/configure Secretive for macOS SSH auth/push (macOS only)
+  --zsh-plugins      Install zsh-autosuggestions & zsh-syntax-highlighting into ~/.local/share/zsh (no Homebrew needed)
   --hooks            Enable local git pre-commit hook (.githooks/pre-commit)
   --host <host>      Value for {host} placeholder (or set DOTRUN_HOST)
   --user <username>  Value for {username} placeholder (or set DOTRUN_USERNAME)
@@ -76,6 +82,28 @@ register_collection() {
   fi
 }
 
+install_zsh_plugins() {
+  local base="$HOME/.local/share/zsh"
+  mkdir -p "$base"
+  local repo name dst
+  for pair in \
+    "zsh-autosuggestions:https://github.com/zsh-users/zsh-autosuggestions.git" \
+    "zsh-syntax-highlighting:https://github.com/zsh-users/zsh-syntax-highlighting.git"; do
+    name="${pair%%:*}"
+    repo="${pair#*:}"
+    dst="$base/$name"
+    if [[ -d "$dst/.git" ]]; then
+      echo "Updating $name in $dst..."
+      git -C "$dst" pull --ff-only
+    elif [[ -d "$dst" ]]; then
+      echo "OK: $dst already exists."
+    else
+      echo "Cloning $name -> $dst..."
+      git clone --depth 1 "$repo" "$dst"
+    fi
+  done
+}
+
 # Non-interactive flags (e.g., ./setup.sh --all or ./setup.sh --configs --ssh)
 if (( $# > 0 )); then
   INSTALL_ARGS=()
@@ -83,9 +111,12 @@ if (( $# > 0 )); then
   DO_DR=0
   DO_REGISTER=0
   DO_UBUNTU=0
+  DO_MAC=0
   DO_CONFIGS=0
   DO_SSH_KEYS=0
   DO_TOUCHID=0
+  DO_SECRETIVE=0
+  DO_ZSH_PLUGINS=0
   DO_HOOKS=0
 
   while (( $# > 0 )); do
@@ -102,14 +133,20 @@ if (( $# > 0 )); then
       --dr)          DO_DR=1; shift ;;
       --register)    DO_REGISTER=1; shift ;;
       --ubuntu)      DO_UBUNTU=1; shift ;;
+      --mac)         DO_MAC=1; shift ;;
       --configs)     DO_CONFIGS=1; shift ;;
       --ssh)         DO_SSH_KEYS=1; shift ;;
       --touchid)     DO_TOUCHID=1; shift ;;
+      --secretive)   DO_SECRETIVE=1; shift ;;
+      --zsh-plugins) DO_ZSH_PLUGINS=1; shift ;;
       --hooks)       DO_HOOKS=1; shift ;;
       --with-ssh-os) DO_CONFIGS=1; INSTALL_ARGS+=(--with-ssh-os); shift ;;
       --with-hosts)   DO_CONFIGS=1; INSTALL_ARGS+=(--with-hosts); shift ;;
       --apply-hosts)  DO_CONFIGS=1; INSTALL_ARGS+=(--apply-hosts); shift ;;
       --mise-profile) DO_CONFIGS=1; INSTALL_ARGS+=(--mise-profile "${2:?Missing --mise-profile value}"); shift 2 ;;
+      --overlay)      DO_CONFIGS=1; INSTALL_ARGS+=(--overlay "${2:?Missing --overlay value}"); shift 2 ;;
+      --conflict)     DO_CONFIGS=1; INSTALL_ARGS+=(--conflict "${2:?Missing --conflict value}"); shift 2 ;;
+      -n|--dry-run)   DO_CONFIGS=1; INSTALL_ARGS+=(--dry-run); shift ;;
       --host)         INSTALL_ARGS+=(--host "${2:?Missing --host value}"); shift 2 ;;
       --user|--username) INSTALL_ARGS+=(--user "${2:?Missing --user value}"); shift 2 ;;
       --email)       EMAIL_VAL="${2:?Missing --email value}"; shift 2 ;;
@@ -125,8 +162,11 @@ if (( $# > 0 )); then
   (( DO_DR )) && install_dr
   (( DO_REGISTER )) && register_collection
   (( DO_UBUNTU )) && [[ "$OS_TAG" == "ubuntu" ]] && "$DOTRUN/scripts/bootstrap-ubuntu.sh"
+  (( DO_MAC )) && [[ "$OS_TAG" == "mac" ]] && "$DOTRUN/scripts/bootstrap-mac.sh"
   (( DO_CONFIGS )) && "$DOTRUN/scripts/install.sh" "${INSTALL_ARGS[@]}"
   (( DO_TOUCHID )) && [[ "$OS_TAG" == "mac" ]] && "$DOTRUN/scripts/macos-touchid-sudo"
+  (( DO_SECRETIVE )) && [[ "$OS_TAG" == "mac" ]] && "$DOTRUN/scripts/macos-secretive"
+  (( DO_ZSH_PLUGINS )) && install_zsh_plugins
   (( DO_HOOKS )) && git -C "$DOTRUN" config core.hooksPath .githooks && echo "Enabled git hooksPath (.githooks)."
   if (( DO_SSH_KEYS )); then
     if [[ -n "$EMAIL_VAL" ]]; then
@@ -178,6 +218,14 @@ fi
 
 if [[ "$OS_TAG" == "mac" ]] && confirm "Enable Touch ID for sudo via /etc/pam.d/sudo_local?"; then
   "$DOTRUN/scripts/macos-touchid-sudo"
+fi
+
+if [[ "$OS_TAG" == "mac" ]] && [[ ! -f "$HOME/.ssh/config.secretive" ]] && confirm "Install/configure Secretive for SSH auth/push (Touch ID Secure Enclave)?"; then
+  "$DOTRUN/scripts/macos-secretive"
+fi
+
+if [[ "$OS_TAG" == "mac" ]] && [[ ! -d "$HOME/.local/share/zsh/zsh-autosuggestions" ]] && confirm "Install zsh-autosuggestions & zsh-syntax-highlighting into ~/.local/share/zsh?"; then
+  install_zsh_plugins
 fi
 
 if [[ "$(git -C "$DOTRUN" config --get core.hooksPath 2>/dev/null || true)" != ".githooks" ]] && confirm "Enable local pre-commit safety hook (.githooks)?"; then

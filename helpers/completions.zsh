@@ -6,13 +6,19 @@ if (( $+functions[compdef] )); then
       '--dr[Install dotrun CLI]' \
       '--register[Register collection with dr]' \
       '--ubuntu[Run Ubuntu bootstrap]' \
+      '--mac[Run brew-free macOS bootstrap]' \
       '--configs[Link core configs]' \
       '--ssh[Generate missing SSH keys]' \
       '--with-ssh-os[Render OS/work SSH config]' \
       '--with-hosts[Render hosts entries]' \
       '--apply-hosts[Apply hosts entries to /etc/hosts]' \
       '*--mise-profile[Link a Mise profile]:profile:(langs k8s ubuntu)' \
+      '--overlay[Apply private overlay directory]:dir:_files -/' \
+      '--conflict[Conflict policy]:mode:(ask dotrun existing)' \
+      '(-n --dry-run)'{-n,--dry-run}'[Preview without modifying HOME]' \
       '--touchid[Enable macOS Touch ID for sudo]' \
+      '--secretive[Install/configure Secretive for macOS SSH auth/push]' \
+      '--zsh-plugins[Install Zsh plugins into ~/.local/share/zsh]' \
       '--hooks[Enable local pre-commit hook]' \
       '--host[Host placeholder value]:host:' \
       '--user[Username placeholder value]:user:' \
@@ -28,6 +34,9 @@ if (( $+functions[compdef] )); then
       '--with-hosts[Render hosts entries]' \
       '--apply-hosts[Apply hosts entries to /etc/hosts]' \
       '*--mise-profile[Link a Mise profile]:profile:(langs k8s ubuntu)' \
+      '--overlay[Apply private overlay directory]:dir:_files -/' \
+      '--conflict[Conflict policy]:mode:(ask dotrun existing)' \
+      '(-n --dry-run)'{-n,--dry-run}'[Preview without modifying HOME]' \
       '--no-zsh[Skip modifying ~/.zshrc]' \
       '(-h --help)'{-h,--help}'[Show help]'
   }
@@ -35,6 +44,7 @@ if (( $+functions[compdef] )); then
   _dotrun_doctor() {
     _arguments \
       '--fix[Interactively resolve shadowed tools]' \
+      '--nvim[Run headless Neovim checkhealth]' \
       '(-h --help)'{-h,--help}'[Show help]'
   }
 

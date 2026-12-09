@@ -97,6 +97,17 @@ for dst in "${TARGETS[@]}"; do
   fi
 done
 
+for rendered in "$HOME/.ssh/config.os" "$HOME/.ssh/config.secretive" "$HOME/.config/dotrun/hosts.rendered"; do
+  if [[ -f "$rendered" ]] && grep -qE '^# (Rendered|Managed) by dotrun' "$rendered" 2>/dev/null; then
+    if (( DRY_RUN )); then
+      echo "Dry-run: remove $rendered"
+    else
+      rm -f "$rendered"
+      echo "Removed $rendered"
+    fi
+  fi
+done
+
 if [[ -f "$HOME/.zshrc" ]] && grep -Fq "helpers/init.zsh" "$HOME/.zshrc"; then
   if (( DRY_RUN )); then
     echo "Dry-run: remove helpers/init.zsh hook from ~/.zshrc"
@@ -107,5 +118,13 @@ if [[ -f "$HOME/.zshrc" ]] && grep -Fq "helpers/init.zsh" "$HOME/.zshrc"; then
     echo "Removed helpers/init.zsh hook from ~/.zshrc"
   fi
 fi
+
+for local_file in \
+  "$HOME/.gitconfig.local" \
+  "$HOME/.ssh/config.local" \
+  "$HOME/.config/mise/config.local.toml" \
+  "$HOME/.config/dotrun/hosts.local"; do
+  [[ -f "$local_file" ]] && echo "Preserved local override: $local_file"
+done
 
 echo "Done. (If you ran hosts-sync, run 'hosts-sync --remove' separately to strip /etc/hosts.)"

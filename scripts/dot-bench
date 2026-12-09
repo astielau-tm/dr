@@ -10,7 +10,7 @@ while (( $# > 0 )); do
     -n)        RUNS="${2:?Missing -n value}"; shift 2 ;;
     -h|--help)
       echo "Usage: $0 [-n <runs>] | dr dot-bench [-n <runs>]"
-      echo "Measures interactive Zsh startup time (default: 5 runs)."
+      echo "Measures interactive Zsh startup time (default: 5 runs) with min/avg/max summary."
       exit 0
       ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
@@ -23,7 +23,20 @@ if ! command -v zsh >/dev/null 2>&1; then
 fi
 
 echo "Benchmarking 'zsh -i -c exit' ($RUNS runs)..."
-TIMEFORMAT='  run %R s'
+TIMEFORMAT='%R'
+TIMES=()
 for (( i=1; i<=RUNS; i++ )); do
-  { time zsh -i -c exit; } 2>&1
+  t="$( { time zsh -i -c exit; } 2>&1 )"
+  printf '  run %d: %ss\n' "$i" "$t"
+  TIMES+=("$t")
 done
+
+printf '%s\n' "${TIMES[@]}" | awk '
+  NR == 1 { min=$1; max=$1 }
+  { sum+=$1; if ($1<min) min=$1; if ($1>max) max=$1 }
+  END {
+    avg = sum / NR
+    printf "Summary: min=%.3fs avg=%.3fs max=%.3fs\n", min, avg, max
+    if (avg > 0.250) print "WARN: average startup > 0.250s"
+  }
+'
