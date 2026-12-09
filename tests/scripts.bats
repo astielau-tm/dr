@@ -365,11 +365,14 @@ EOF
   [[ "$output" == *"Dry-run:"* ]]
 
   # Refuse plaintext export if neither age nor gpg is on PATH
-  local empty_bin="$BATS_TEST_TMPDIR/empty-bin"
-  mkdir -p "$empty_bin"
-  ln -s "$(command -v tar)" "$empty_bin/tar"
-  run env PATH="$empty_bin" "$REPO_ROOT/scripts/dot-export" -o "$BATS_TEST_TMPDIR/no-enc.enc"
-  [ "$status" -ne 0 ]
+  local no_enc_bin="$BATS_TEST_TMPDIR/no-enc-bin"
+  mkdir -p "$no_enc_bin"
+  for cmd in bash date tar chmod; do
+    ln -s "$(command -v "$cmd")" "$no_enc_bin/$cmd"
+  done
+  run env PATH="$no_enc_bin" "$REPO_ROOT/scripts/dot-export" -o "$BATS_TEST_TMPDIR/no-enc.enc"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Neither 'age' nor 'gpg'"* ]]
   [ ! -e "$BATS_TEST_TMPDIR/no-enc.enc" ]
 }
 
