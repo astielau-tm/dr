@@ -2,7 +2,7 @@
 
 Cross-platform (macOS & Ubuntu) dotfiles, shell helpers, and bootstrap scripts packaged as a [DotRun](https://github.com/astielau-tm/dr) collection (`dotrun.collection.yml`). All scripts are designed to be **idempotent** and safe to re-run.
 
-Once `helpers/init.zsh` is sourced, `$DOTRUN/scripts` is on your `PATH`, so all commands (`dot-doctor`, `dot-sync`, `dot-clean-backups`, `dot-uninstall`, `dot-bench`, `hosts-sync`, `ssh-init-keys`, `ssh-rotate-keys`, `ssh-fix-perms`, `macos-touchid-sudo`) can be run directly from anywhere (or invoked via `dr <script>`).
+Once `helpers/init.zsh` is sourced, `$DOTRUN/scripts` is on your `PATH`, so all commands (`dot-doctor`, `dot-sync`, `dot-clean-backups`, `dot-uninstall`, `dot-bench`, `dot-export`, `dot-import`, `dot-release`, `hosts-sync`, `ssh-init-keys`, `ssh-rotate-keys`, `ssh-fix-perms`, `macos-touchid-sudo`, `macos-secretive`) can be run directly from anywhere (or invoked via `dr <script>`).
 
 ### Registering this collection with `dr`
 
@@ -73,7 +73,7 @@ Pass flags to `setup.sh` (or call `install.sh` directly) for one-line automated 
 ./scripts/install.sh --with-hosts --host my-desktop.local --mise-profile langs --mise-profile k8s
 ```
 
-**`setup.sh` flags:** `--all`, `--dr`, `--register`, `--ubuntu`, `--configs`, `--ssh`, `--with-ssh-os`, `--with-hosts`, `--apply-hosts`, `--mise-profile <name>`, `--touchid`, `--hooks`, `--host <host>`, `--user <username>`, `--email <email>`.
+**`setup.sh` flags:** `--all`, `--dr`, `--register`, `--ubuntu`, `--mac`, `--configs`, `--ssh`, `--with-ssh-os`, `--with-hosts`, `--apply-hosts`, `--mise-profile <name>`, `--overlay <dir>`, `--conflict <mode>`, `-n`/`--dry-run`, `--touchid`, `--secretive`, `--zsh-plugins`, `--hooks`, `--host <host>`, `--user <username>`, `--email <email>`.
 
 ## Opt-In Components & Placeholders
 
