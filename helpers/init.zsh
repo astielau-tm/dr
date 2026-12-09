@@ -1,7 +1,18 @@
 # Resolve the dotrun root directory relative to this file
 export DOTRUN="${${(%):-%x}:A:h:h}"
 OS_TAG=$([[ "$OSTYPE" == darwin* ]] && echo "mac" || echo "ubuntu")
-export MISE_ENV="$OS_TAG"
+if [[ -z "${MISE_ENV:-}" || "${_DOTRUN_MISE_ENV:-0}" == "1" ]]; then
+  _mise_envs=("$OS_TAG")
+  for _mp in "$HOME/.config/mise"/config.*.toml(N); do
+    _mn="${${_mp:t}#config.}"
+    _mn="${_mn%.toml}"
+    [[ "$_mn" == "local" || "$_mn" == "$OS_TAG" || "$_mn" == "mac" || "$_mn" == "ubuntu" ]] && continue
+    _mise_envs+=("$_mn")
+  done
+  export MISE_ENV="${(j:,:)_mise_envs}"
+  export _DOTRUN_MISE_ENV=1
+  unset _mise_envs _mp _mn
+fi
 
 # Deduplicate PATH and put dotrun/scripts first
 typeset -U path

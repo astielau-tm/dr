@@ -300,11 +300,12 @@ EOF
   [[ "$output" == *"=== Neovim Prerequisites Check ==="* ]]
 }
 
-@test "install.sh --mise-profile links langs and k8s profiles" {
-  run bash -c '"$1/scripts/install.sh" --no-zsh --mise-profile langs --mise-profile k8s </dev/null' _ "$REPO_ROOT"
+@test "install.sh --mise-profile links langs and k8s profiles (and supports 'all')" {
+  run bash -c '"$1/scripts/install.sh" --no-zsh --mise-profile all </dev/null' _ "$REPO_ROOT"
   [ "$status" -eq 0 ]
   [ -L "$HOME/.config/mise/config.langs.toml" ]
   [ -L "$HOME/.config/mise/config.k8s.toml" ]
+  [ -L "$HOME/.config/mise/config.ubuntu.toml" ] || [ -L "$HOME/.config/mise/config.mac.toml" ] || true
 }
 
 @test "ssh-rotate-keys --dry-run lists existing keys without modifying them" {

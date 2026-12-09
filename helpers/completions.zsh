@@ -12,7 +12,7 @@ if (( $+functions[compdef] )); then
       '--with-ssh-os[Render OS/work SSH config]' \
       '--with-hosts[Render hosts entries]' \
       '--apply-hosts[Apply hosts entries to /etc/hosts]' \
-      '*--mise-profile[Link a Mise profile]:profile:(langs k8s ubuntu)' \
+      '*--mise-profile[Link a Mise profile]:profile:(all langs k8s ubuntu)' \
       '--overlay[Apply private overlay directory]:dir:_files -/' \
       '--conflict[Conflict policy]:mode:(ask dotrun existing)' \
       '(-n --dry-run)'{-n,--dry-run}'[Preview without modifying HOME]' \
@@ -33,7 +33,7 @@ if (( $+functions[compdef] )); then
       '--with-ssh-os[Render OS/work SSH config]' \
       '--with-hosts[Render hosts entries]' \
       '--apply-hosts[Apply hosts entries to /etc/hosts]' \
-      '*--mise-profile[Link a Mise profile]:profile:(langs k8s ubuntu)' \
+      '*--mise-profile[Link a Mise profile]:profile:(all langs k8s ubuntu)' \
       '--overlay[Apply private overlay directory]:dir:_files -/' \
       '--conflict[Conflict policy]:mode:(ask dotrun existing)' \
       '(-n --dry-run)'{-n,--dry-run}'[Preview without modifying HOME]' \

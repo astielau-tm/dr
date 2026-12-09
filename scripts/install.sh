@@ -329,6 +329,15 @@ MISE_BAK="$(latest_backup "$HOME/.config/mise/config.toml")"
 [[ -f "$DOTRUN/configs/mise/profiles/${OS_TAG}.toml" ]] && \
   link "$DOTRUN/configs/mise/profiles/${OS_TAG}.toml" "$HOME/.config/mise/config.${OS_TAG}.toml"
 for prof in "${MISE_PROFILES[@]}"; do
+  if [[ "$prof" == "all" ]]; then
+    for pf in "$DOTRUN/configs/mise/profiles/"*.toml; do
+      [[ -f "$pf" ]] || continue
+      pname="$(basename "$pf" .toml)"
+      [[ "$pname" == "mac" || "$pname" == "ubuntu" ]] && [[ "$pname" != "$OS_TAG" ]] && continue
+      link "$pf" "$HOME/.config/mise/config.${pname}.toml"
+    done
+    continue
+  fi
   if [[ ! "$prof" =~ ^[A-Za-z0-9._-]+$ ]]; then
     echo "Error: Invalid mise profile name '$prof'." >&2
     exit 1

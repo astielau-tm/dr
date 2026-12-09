@@ -76,9 +76,9 @@ register_collection() {
     return 0
   fi
   if [[ -d "$HOME/.local/share/dotrun/core" ]]; then
-    DR_CORE="${DR_CORE:-$HOME/.local/share/dotrun/core}" dr -col add "https://github.com/astielau-tm/dr"
+    GIT_CONFIG_GLOBAL=/dev/null DR_CORE="${DR_CORE:-$HOME/.local/share/dotrun/core}" dr -col add "https://github.com/astielau-tm/dr"
   else
-    dr -col add "https://github.com/astielau-tm/dr"
+    GIT_CONFIG_GLOBAL=/dev/null dr -col add "https://github.com/astielau-tm/dr"
   fi
 }
 
@@ -102,6 +102,18 @@ install_zsh_plugins() {
       git clone --depth 1 "$repo" "$dst"
     fi
   done
+}
+
+print_next_steps() {
+  cat <<'EOF'
+
+=== Next Steps ===
+  1. Reload your shell:          source ~/.zshrc
+  2. Verify setup & security:    dot-doctor
+  3. Test SSH commit signing:    sign-unlock && git-test-sign
+  4. Install Mise tools:         mise install
+  5. Review/clean old backups:   dot-clean-backups --dry-run
+EOF
 }
 
 # Non-interactive flags (e.g., ./setup.sh --all or ./setup.sh --configs --ssh)
@@ -175,6 +187,7 @@ if (( $# > 0 )); then
       "$DOTRUN/scripts/ssh-init-keys"
     fi
   fi
+  [[ " ${INSTALL_ARGS[*]:-} " == *" --dry-run "* ]] || print_next_steps
   exit 0
 fi
 
@@ -232,3 +245,5 @@ if [[ "$(git -C "$DOTRUN" config --get core.hooksPath 2>/dev/null || true)" != "
   git -C "$DOTRUN" config core.hooksPath .githooks
   echo "Enabled git hooksPath (.githooks)."
 fi
+
+print_next_steps
