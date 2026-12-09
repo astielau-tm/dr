@@ -24,6 +24,14 @@ done
 echo "=== SSH Agent ==="
 echo "SSH_AUTH_SOCK=${SSH_AUTH_SOCK:-UNSET}"
 ssh-add -l 2>&1 || true
+if [[ -f "$HOME/.ssh/config.secretive" ]]; then
+  SECRETIVE_SOCK="$HOME/Library/Containers/com.maxgoedjen.Secretive.SecretAgent/Data/socket.ssh"
+  if [[ -S "$SECRETIVE_SOCK" ]]; then
+    echo "OK: Secretive agent socket active ($SECRETIVE_SOCK)"
+  else
+    echo "WARN: ~/.ssh/config.secretive exists, but Secretive socket is not active (launch Secretive.app)"
+  fi
+fi
 
 echo -e "\n=== SSH Permissions Check ==="
 if [[ -d "$HOME/.ssh" ]]; then

@@ -35,6 +35,7 @@ done
 REL_FILES=()
 for rel in \
   ".gitconfig.local" \
+  ".gitconfig.personal" \
   ".ssh/config.local" \
   ".ssh/config.secretive" \
   ".config/mise/config.local.toml" \

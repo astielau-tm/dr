@@ -363,6 +363,14 @@ EOF
   run "$REPO_ROOT/scripts/dot-import" "$BATS_TEST_TMPDIR/fake.enc" --dry-run
   [ "$status" -eq 0 ]
   [[ "$output" == *"Dry-run:"* ]]
+
+  # Refuse plaintext export if neither age nor gpg is on PATH
+  local empty_bin="$BATS_TEST_TMPDIR/empty-bin"
+  mkdir -p "$empty_bin"
+  ln -s "$(command -v tar)" "$empty_bin/tar"
+  run env PATH="$empty_bin" "$REPO_ROOT/scripts/dot-export" -o "$BATS_TEST_TMPDIR/no-enc.enc"
+  [ "$status" -ne 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/no-enc.enc" ]
 }
 
 @test "dot-release validates semver and supports --dry-run" {

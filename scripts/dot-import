@@ -52,14 +52,31 @@ if (( ! AUTO_YES )); then
   [[ "$ans" =~ ^[Yy]$ ]] || { echo "Aborted."; exit 0; }
 fi
 
+extract_verified_tar() {
+  local tmp_tar="$1"
+  local bad
+  bad="$(tar -tzf "$tmp_tar" | grep -E '(^/|\.\.)' || true)"
+  if [[ -n "$bad" ]]; then
+    echo "Error: Refusing archive with unsafe path(s):" >&2
+    printf '%s\n' "$bad" >&2
+    return 1
+  fi
+  tar --no-same-owner -C "$HOME" -xzf "$tmp_tar"
+}
+
+tmp_tar="$(mktemp)"
+trap 'rm -f "$tmp_tar"' EXIT
+
 if command -v age >/dev/null 2>&1 && head -c 15 "$IN_FILE" 2>/dev/null | grep -q "age-encryption"; then
-  age -d "$IN_FILE" | tar -C "$HOME" -xzf -
+  age -d -o "$tmp_tar" "$IN_FILE"
 elif command -v gpg >/dev/null 2>&1; then
-  gpg -d "$IN_FILE" | tar -C "$HOME" -xzf -
+  gpg -d "$IN_FILE" > "$tmp_tar"
 else
   echo "Error: Install 'age' or 'gpg' to decrypt $IN_FILE." >&2
   exit 1
 fi
+
+extract_verified_tar "$tmp_tar"
 
 [[ -d "$HOME/.ssh" ]] && chmod 700 "$HOME/.ssh"
 chmod 600 "$HOME/.ssh/config.local" "$HOME/.ssh/config.secretive" 2>/dev/null || true

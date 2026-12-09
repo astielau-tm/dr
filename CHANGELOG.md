@@ -2,6 +2,14 @@
 
 All notable changes to this DotRun collection are documented in this file.
 
+## [0.3.0] - 2026-12-09
+
+### Added
+- **Encrypted Local-State Backup**: `scripts/dot-export` and `scripts/dot-import` (`age` or `gpg --symmetric` with tar-slip path validation).
+- **Release & Dependency Automation**: `scripts/dot-release`, `.github/workflows/release.yml`, `.github/dependabot.yml`, and `stylua.toml`.
+- **Multi-Identity Git**: Documented `[includeIf]` pattern in `configs/README.md`.
+- **Doctor & README Sync**: Secretive socket status check in `dot-doctor` and updated `README.md` for all v0.2.0/v0.3.0 scripts and flags.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added
