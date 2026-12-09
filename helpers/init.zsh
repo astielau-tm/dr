@@ -7,10 +7,11 @@ export MISE_ENV="$OS_TAG"
 typeset -U path
 path=("$DOTRUN/scripts" $path)
 
-# Load shared + OS-specific helpers and aliases
+# Load shared + OS-specific helpers and aliases (compile stale .zwc bytecode)
 for dir in helpers aliases; do
   for f in "$DOTRUN/$dir"/*.zsh(N); do
     [[ "${f:t}" == "init.zsh" ]] && continue
+    [[ ! -f "${f}.zwc" || "$f" -nt "${f}.zwc" ]] && zcompile "$f" 2>/dev/null || true
     case "$f" in
       *.mac.zsh)    [[ "$OS_TAG" == "mac" ]]    && source "$f" ;;
       *.ubuntu.zsh) [[ "$OS_TAG" == "ubuntu" ]] && source "$f" ;;
@@ -24,4 +25,6 @@ if [[ "$OS_TAG" == "ubuntu" && -f /usr/share/zsh-syntax-highlighting/zsh-syntax-
   source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 elif [[ "$OS_TAG" == "mac" && -f /opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]]; then
   source /opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+elif [[ -f "$HOME/.local/share/zsh/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]]; then
+  source "$HOME/.local/share/zsh/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
 fi

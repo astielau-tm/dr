@@ -18,7 +18,7 @@ while IFS= read -r f; do
       [[ "$f" == *.md ]] && continue
       bash -n "$REPO_ROOT/$f"
       if command -v shellcheck >/dev/null 2>&1; then
-        shellcheck -S error "$REPO_ROOT/$f"
+        shellcheck -S warning "$REPO_ROOT/$f"
       fi
       ;;
     helpers/*.zsh|aliases/*.zsh)

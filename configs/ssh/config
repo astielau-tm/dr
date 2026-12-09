@@ -1,8 +1,10 @@
 # Local untracked overrides first (first-match-wins in OpenSSH)
 Include ~/.ssh/config.local
+Include ~/.ssh/config.secretive
 Include ~/.ssh/config.os
 
 Host *
   AddKeysToAgent no
+  HashKnownHosts yes
   ServerAliveInterval 60
   ServerAliveCountMax 3

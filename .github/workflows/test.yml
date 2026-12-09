@@ -1,0 +1,42 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  bats:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install test dependencies (Ubuntu)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y bats zsh shellcheck
+
+      - name: Install test dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install bats-core shellcheck
+
+      - name: Run shellcheck
+        run: |
+          for f in bootstrap.sh scripts/* .githooks/pre-commit; do
+            [[ "$f" == *.md ]] && continue
+            shellcheck -S warning "$f"
+          done
+
+      - name: Check Neovim init.lua syntax
+        if: runner.os == 'Linux'
+        run: |
+          if command -v nvim >/dev/null 2>&1; then
+            nvim --headless -u configs/nvim/init.lua +qa || true
+          fi
+
+      - name: Run bats test suite
+        run: bats tests/

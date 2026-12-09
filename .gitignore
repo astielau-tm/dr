@@ -8,6 +8,7 @@
 *.bak
 *.local
 *.local.toml
+*.zwc
 .env
 .env.*
 

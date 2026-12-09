@@ -51,6 +51,46 @@ setup() {
   [ "$(grep -c 'helpers/init.zsh' "$HOME/.zshrc")" -eq 1 ]
 }
 
+@test "install.sh --dry-run previews without modifying HOME" {
+  run bash -c '"$1/scripts/install.sh" --dry-run --with-hosts --host drybox.local </dev/null' _ "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Dry-run:"* ]]
+  [ ! -e "$HOME/.gitconfig" ]
+  [ ! -e "$HOME/.zshrc" ]
+  [ ! -e "$HOME/.config/dotrun/hosts.rendered" ]
+}
+
+@test "install.sh --conflict existing preserves pre-existing files" {
+  echo "keep-my-starship" > "$HOME/.config/starship.toml" 2>/dev/null || {
+    mkdir -p "$HOME/.config"
+    echo "keep-my-starship" > "$HOME/.config/starship.toml"
+  }
+  run bash -c '"$1/scripts/install.sh" --no-zsh --conflict existing </dev/null' _ "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+  [ ! -L "$HOME/.config/starship.toml" ]
+  [ "$(cat "$HOME/.config/starship.toml")" = "keep-my-starship" ]
+}
+
+@test "dotrun.collection.yml name matches bootstrap.sh COLLECTION_NAME and has valid semver" {
+  local yml_name yml_ver
+  yml_name="$(awk -F': *' '/^name:/{print $2; exit}' "$REPO_ROOT/dotrun.collection.yml")"
+  yml_ver="$(awk -F': *' '/^version:/{print $2; exit}' "$REPO_ROOT/dotrun.collection.yml")"
+  grep -Fq "DOTRUN_COLLECTION_NAME:-${yml_name}" "$REPO_ROOT/bootstrap.sh"
+  [[ "$yml_ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+}
+
+@test "install.sh interactive conflict prompt keeps existing file on 'k'" {
+  if ! command -v script >/dev/null 2>&1; then
+    skip "script (util-linux) not installed"
+  fi
+  mkdir -p "$HOME/.config"
+  echo "keep-interactive" > "$HOME/.config/starship.toml"
+  run bash -c 'printf "k\n" | script -qec "$1/scripts/install.sh --no-zsh" /dev/null' _ "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+  [ ! -L "$HOME/.config/starship.toml" ]
+  [ "$(cat "$HOME/.config/starship.toml")" = "keep-interactive" ]
+}
+
 @test "install.sh --no-zsh skips modifying ~/.zshrc" {
   run "$REPO_ROOT/scripts/install.sh" --no-zsh
   [ "$status" -eq 0 ]
@@ -215,6 +255,14 @@ EOF
   grep -Fqx "127.0.1.1 setupbox.local" "$HOME/.config/dotrun/hosts.rendered"
 }
 
+@test "hosts-sync --dry-run includes ~/.config/dotrun/hosts.local when present" {
+  mkdir -p "$HOME/.config/dotrun"
+  echo "10.0.0.42 internal.local" > "$HOME/.config/dotrun/hosts.local"
+  run "$REPO_ROOT/scripts/hosts-sync" --dry-run --host "devbox.local"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"10.0.0.42 internal.local"* ]]
+}
+
 @test "hosts-sync --remove --dry-run strips DOTRUN block" {
   run "$REPO_ROOT/scripts/hosts-sync" --remove --dry-run
   [ "$status" -eq 0 ]
@@ -268,13 +316,63 @@ EOF
   [ -f "$HOME/.ssh/id_ed25519" ]
 }
 
+@test "install.sh --overlay renders private hosts.local and ssh config.local" {
+  local overlay="$BATS_TEST_TMPDIR/overlay"
+  mkdir -p "$overlay/configs/hosts" "$overlay/configs/ssh"
+  echo "127.0.1.1 {host}" > "$overlay/configs/hosts/entries.ubuntu"
+  echo "10.1.2.3 internal.service" >> "$overlay/configs/hosts/entries.ubuntu"
+  cat > "$overlay/configs/ssh/config.ubuntu" <<'EOF'
+Host corp
+  HostName {host}
+  User {username}
+EOF
+
+  run bash -c '"$1/scripts/install.sh" --no-zsh --overlay "$2" --host work.local --user alice </dev/null' _ "$REPO_ROOT" "$overlay"
+  [ "$status" -eq 0 ]
+  grep -Fqx "10.1.2.3 internal.service" "$HOME/.config/dotrun/hosts.local"
+  grep -Fq "HostName work.local" "$HOME/.ssh/config.local"
+  grep -Fq "User alice" "$HOME/.ssh/config.local"
+}
+
+@test "bootstrap-mac.sh skips cleanly on non-macOS" {
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    skip "running on macOS"
+  fi
+  run "$REPO_ROOT/scripts/bootstrap-mac.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"macOS-only"* ]]
+}
+
+@test "dot-sync --dry-run previews update steps without modifying anything" {
+  run "$REPO_ROOT/scripts/dot-sync" --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Dry-run:"* ]]
+}
+
+@test "dot-release validates semver and supports --dry-run" {
+  run "$REPO_ROOT/scripts/dot-release" "not-a-version"
+  [ "$status" -ne 0 ]
+
+  run "$REPO_ROOT/scripts/dot-release" "9.9.9" --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Dry-run: would set version: 9.9.9"* ]]
+}
+
 @test "dot-bench -n 1 runs interactive zsh startup benchmark" {
   if ! command -v zsh >/dev/null 2>&1; then
     skip "zsh not installed"
   fi
   run "$REPO_ROOT/scripts/dot-bench" -n 1
   [ "$status" -eq 0 ]
-  [[ "$output" == *"run "* ]]
+  [[ "$output" == *"Summary: min="* ]]
+}
+
+@test "dot-doctor warns on unresolved {host} placeholder in rendered config" {
+  mkdir -p "$HOME/.ssh"
+  echo "HostName {host}" > "$HOME/.ssh/config.os"
+  run env SSH_AUTH_SOCK="" "$REPO_ROOT/scripts/dot-doctor"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"WARN: Unresolved {host}/{username} placeholder"* ]]
 }
 
 @test "dot-doctor warns on insecure ~/.ssh permissions" {
@@ -334,6 +432,25 @@ EOF
   grep -Fq "{host}" "$REPO_ROOT/configs/ssh/config.mac"
   [ "$(readlink "$HOME/.gitconfig.os")" = "$REPO_ROOT/configs/git/.gitconfig.mac" ]
   [ "$(readlink "$HOME/.config/tuios/local.toml")" = "$REPO_ROOT/configs/tuios/local.mac.toml" ]
+}
+
+@test "macos-secretive skips cleanly on non-macOS" {
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    skip "running on macOS"
+  fi
+  run "$REPO_ROOT/scripts/macos-secretive"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"macOS-only"* ]]
+}
+
+@test "macOS: macos-secretive --dry-run prints IdentityAgent config" {
+  local shim_dir
+  shim_dir="$(make_darwin_uname_shim)"
+
+  run env PATH="$shim_dir:$PATH" "$REPO_ROOT/scripts/macos-secretive" --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"IdentityAgent"* ]]
+  [[ "$output" == *"config.secretive"* ]]
 }
 
 @test "macOS: macos-touchid-sudo --dry-run outputs pam_tid.so config" {

@@ -1,14 +1,61 @@
 #!/usr/bin/env bash
-# Pull latest dotrun updates (git pull --rebase) and re-apply TUIOS config if installed.
-# Usage: dot-sync [-h|--help]
+# Update dotrun (git pull + dr collection update if registered), re-link configs, and apply TUIOS.
+# Usage: dot-sync [--no-install] [-n|--dry-run] [-h|--help]
 set -euo pipefail
 
-if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
-  echo "Usage: $0 | dr dot-sync"
-  echo "Updates the dotrun repository with 'git pull --rebase' and runs 'tuios config apply' if available."
+DOTRUN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+RUN_INSTALL=1
+DRY_RUN=0
+
+usage() {
+  cat <<EOF
+Usage: $0 [OPTIONS]
+   or: dr dot-sync [OPTIONS]
+
+Updates the dotrun checkout (git pull --rebase --autostash), syncs/updates the
+registered dr collection (if present), re-runs install.sh --no-zsh to link any
+new configs, and applies TUIOS config if installed.
+
+Options:
+  --no-install    Skip re-running install.sh --no-zsh
+  -n, --dry-run   Show what would run without modifying anything
+  -h, --help      Show this help message
+EOF
+}
+
+while (( $# > 0 )); do
+  case "$1" in
+    --no-install) RUN_INSTALL=0; shift ;;
+    -n|--dry-run) DRY_RUN=1; shift ;;
+    -h|--help)    usage; exit 0 ;;
+    *)            echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
+  esac
+done
+
+COL_NAME="$(awk -F': *' '/^name:/{print $2; exit}' "$DOTRUN/dotrun.collection.yml" 2>/dev/null || echo "astielau-tm")"
+
+if (( DRY_RUN )); then
+  [[ -d "$DOTRUN/.git" ]] && echo "Dry-run: would run git -C $DOTRUN pull --rebase --autostash"
+  if command -v dr >/dev/null 2>&1 && dr -col list 2>/dev/null | grep -qE "\\b${COL_NAME}\\b"; then
+    echo "Dry-run: would run dr -col sync && dr -col update $COL_NAME"
+  fi
+  (( RUN_INSTALL )) && echo "Dry-run: would run $DOTRUN/scripts/install.sh --no-zsh"
+  command -v tuios >/dev/null 2>&1 && echo "Dry-run: would run tuios config apply"
   exit 0
 fi
-DOTRUN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-git -C "$DOTRUN" pull --rebase
-command -v tuios >/dev/null && tuios config apply || true
+
+if [[ -d "$DOTRUN/.git" ]]; then
+  git -C "$DOTRUN" pull --rebase --autostash
+fi
+
+if command -v dr >/dev/null 2>&1 && dr -col list 2>/dev/null | grep -qE "\\b${COL_NAME}\\b"; then
+  DR_CORE="${DR_CORE:-$HOME/.local/share/dotrun/core}" dr -col sync
+  DR_CORE="${DR_CORE:-$HOME/.local/share/dotrun/core}" dr -col update "$COL_NAME"
+fi
+
+if (( RUN_INSTALL )); then
+  "$DOTRUN/scripts/install.sh" --no-zsh
+fi
+
+command -v tuios >/dev/null 2>&1 && tuios config apply || true
 echo "dotrun synced ($DOTRUN)."

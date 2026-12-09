@@ -40,11 +40,12 @@ while (( $# > 0 )); do
 done
 
 if (( ! REMOVE )); then
-  # Build the combined block from common + OS-specific files
+  # Build the combined block from common + OS-specific + optional local override files
   BLOCK=$(
     echo "$BEGIN"
     [[ -f "$HOSTS_DIR/entries.common" ]]   && cat "$HOSTS_DIR/entries.common"
     [[ -s "$HOSTS_DIR/entries.${OS_TAG}" ]] && cat "$HOSTS_DIR/entries.${OS_TAG}"
+    [[ -s "$HOME/.config/dotrun/hosts.local" ]] && cat "$HOME/.config/dotrun/hosts.local"
     echo "$END"
   )
 
