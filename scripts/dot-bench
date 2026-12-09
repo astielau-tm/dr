@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Benchmark interactive Zsh startup latency across N runs.
+# Usage: dot-bench [-n <runs>] [-h|--help]
+set -euo pipefail
+
+RUNS=5
+
+while (( $# > 0 )); do
+  case "$1" in
+    -n)        RUNS="${2:?Missing -n value}"; shift 2 ;;
+    -h|--help)
+      echo "Usage: $0 [-n <runs>] | dr dot-bench [-n <runs>]"
+      echo "Measures interactive Zsh startup time (default: 5 runs)."
+      exit 0
+      ;;
+    *) echo "Unknown option: $1" >&2; exit 1 ;;
+  esac
+done
+
+if ! command -v zsh >/dev/null 2>&1; then
+  echo "Error: zsh is not installed." >&2
+  exit 1
+fi
+
+echo "Benchmarking 'zsh -i -c exit' ($RUNS runs)..."
+TIMEFORMAT='  run %R s'
+for (( i=1; i<=RUNS; i++ )); do
+  { time zsh -i -c exit; } 2>&1
+done

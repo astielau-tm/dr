@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Opt-in macOS Touch ID for sudo via /etc/pam.d/sudo_local (survives macOS updates).
+# Usage: ./scripts/macos-touchid-sudo [--dry-run | -h|--help]
+set -euo pipefail
+
+DRY_RUN=0
+
+usage() {
+  cat <<EOF
+Usage: $0 [--dry-run | -h|--help]
+   or: dr macos-touchid-sudo [--dry-run | -h|--help]
+
+Enables Touch ID for sudo on macOS using /etc/pam.d/sudo_local (macOS Sonoma+).
+If pam_reattach is installed (e.g., via 'brew install pam-reattach'), it is added
+automatically so Touch ID also works inside TUIOS/tmux sessions.
+EOF
+}
+
+while (( $# > 0 )); do
+  case "$1" in
+    -n|--dry-run) DRY_RUN=1; shift ;;
+    -h|--help)    usage; exit 0 ;;
+    *)            echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
+  esac
+done
+
+if [[ "$(uname -s)" != "Darwin" ]]; then
+  echo "Skipping: Touch ID sudo setup is macOS-only."
+  exit 0
+fi
+
+SUDO_LOCAL="/etc/pam.d/sudo_local"
+if [[ -f "$SUDO_LOCAL" ]] && grep -q "pam_tid.so" "$SUDO_LOCAL"; then
+  echo "OK: Touch ID for sudo is already enabled in $SUDO_LOCAL."
+  exit 0
+fi
+
+PAM_CONTENT="# Managed by dotrun (macOS Touch ID for sudo)"
+for reattach in /opt/homebrew/lib/pam/pam_reattach.so /usr/local/lib/pam/pam_reattach.so; do
+  if [[ -f "$reattach" ]]; then
+    PAM_CONTENT+=$'\n'"auth       optional       ${reattach}"
+    break
+  fi
+done
+PAM_CONTENT+=$'\n'"auth       sufficient     pam_tid.so"
+
+if (( DRY_RUN )); then
+  echo "Dry-run: would write to $SUDO_LOCAL:"
+  printf '%s\n' "$PAM_CONTENT"
+  exit 0
+fi
+
+printf '%s\n' "$PAM_CONTENT" | sudo tee "$SUDO_LOCAL" >/dev/null
+sudo chmod 444 "$SUDO_LOCAL"
+echo "Enabled Touch ID for sudo in $SUDO_LOCAL."

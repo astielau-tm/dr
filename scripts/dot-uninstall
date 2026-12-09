@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Cleanly uninstall dotrun symlinks, rendered configs, and ~/.zshrc hook.
+# Usage: dot-uninstall [--restore-backups] [--dry-run] [--yes] [-h|--help]
+set -euo pipefail
+
+DOTRUN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DRY_RUN=0
+RESTORE_BACKUPS=0
+AUTO_YES=0
+
+usage() {
+  cat <<EOF
+Usage: $0 [OPTIONS]
+   or: dr dot-uninstall [OPTIONS]
+
+Removes dotrun-managed symlinks (only if pointing into $DOTRUN), removes the
+helpers/init.zsh line from ~/.zshrc, and optionally restores *.bak backups.
+Never deletes SSH keys, ~/.gitconfig.local, ~/.ssh/config.local, or ~/.config/mise/config.local.toml.
+
+Options:
+  --restore-backups   Restore the latest *.bak* backup for each unlinked target
+  -n, --dry-run       Show what would be changed without modifying anything
+  -y, --yes           Proceed without confirmation prompt
+  -h, --help          Show this help message
+EOF
+}
+
+while (( $# > 0 )); do
+  case "$1" in
+    --restore-backups) RESTORE_BACKUPS=1; shift ;;
+    -n|--dry-run)      DRY_RUN=1; shift ;;
+    -y|--yes)          AUTO_YES=1; shift ;;
+    -h|--help)         usage; exit 0 ;;
+    *)                 echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
+  esac
+done
+
+TARGETS=(
+  "$HOME/.ssh/config"
+  "$HOME/.config/mise/config.toml"
+  "$HOME/.config/mise/profiles"
+  "$HOME/.config/mise/config.ubuntu.toml"
+  "$HOME/.config/mise/config.mac.toml"
+  "$HOME/.gitconfig"
+  "$HOME/.gitignore_global"
+  "$HOME/.gitconfig.os"
+  "$HOME/.config/tuios/config.toml"
+  "$HOME/.config/tuios/local.toml"
+  "$HOME/.config/starship.toml"
+)
+
+if [[ -d "$DOTRUN/configs/nvim" ]]; then
+  while IFS= read -r src_file; do
+    TARGETS+=("$HOME/.config/nvim/${src_file#"$DOTRUN/configs/nvim/"}")
+  done < <(find "$DOTRUN/configs/nvim" -type f)
+fi
+
+if (( ! DRY_RUN && ! AUTO_YES )); then
+  if [[ ! -t 0 ]]; then
+    echo "Error: Non-interactive shell requires --yes or --dry-run." >&2
+    exit 1
+  fi
+  read -r -p "Uninstall dotrun symlinks and ~/.zshrc hook? [y/N] " ans
+  [[ "$ans" =~ ^[Yy]$ ]] || { echo "Aborted."; exit 0; }
+fi
+
+latest_backup() {
+  local dst="$1" latest="" cand
+  for cand in "${dst}.bak" "${dst}.bak."*; do
+    [[ -e "$cand" || -L "$cand" ]] && latest="$cand"
+  done
+  printf '%s' "$latest"
+}
+
+for dst in "${TARGETS[@]}"; do
+  if [[ -L "$dst" ]]; then
+    target="$(readlink "$dst" || true)"
+    if [[ "$target" == "$DOTRUN/"* ]]; then
+      if (( DRY_RUN )); then
+        echo "Dry-run: unlink $dst -> $target"
+      else
+        rm -f "$dst"
+        echo "Unlinked $dst"
+      fi
+      if (( RESTORE_BACKUPS )); then
+        bak="$(latest_backup "$dst")"
+        if [[ -n "$bak" ]]; then
+          if (( DRY_RUN )); then
+            echo "Dry-run: restore $bak -> $dst"
+          else
+            mv "$bak" "$dst"
+            echo "Restored $bak -> $dst"
+          fi
+        fi
+      fi
+    fi
+  fi
+done
+
+if [[ -f "$HOME/.zshrc" ]] && grep -Fq "helpers/init.zsh" "$HOME/.zshrc"; then
+  if (( DRY_RUN )); then
+    echo "Dry-run: remove helpers/init.zsh hook from ~/.zshrc"
+  else
+    tmp="$(mktemp)"
+    grep -Fv "helpers/init.zsh" "$HOME/.zshrc" > "$tmp" || true
+    mv "$tmp" "$HOME/.zshrc"
+    echo "Removed helpers/init.zsh hook from ~/.zshrc"
+  fi
+fi
+
+echo "Done. (If you ran hosts-sync, run 'hosts-sync --remove' separately to strip /etc/hosts.)"

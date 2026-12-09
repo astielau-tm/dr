@@ -1,0 +1,5 @@
+[core]
+    fsmonitor = true
+
+[credential]
+    helper = osxkeychain

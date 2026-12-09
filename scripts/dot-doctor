@@ -1,0 +1,239 @@
+#!/usr/bin/env bash
+# Diagnose SSH agent state, push-key isolation, commit-signing key, Git URL rewrites,
+# Mise vs system shadowing, key age, screen-lock, and Neovim prerequisites.
+# Usage: dot-doctor [--fix] [-h|--help]
+set -u
+
+FIX_MODE=0
+while (( $# > 0 )); do
+  case "$1" in
+    --fix)     FIX_MODE=1; shift ;;
+    -h|--help)
+      echo "Usage: $0 [--fix] | dr dot-doctor [--fix]"
+      echo "Checks SSH agent, signing/push keys, git url.* rewrites, mise shadowing, key age, screen-lock, and nvim deps."
+      echo "  --fix   Interactively resolve shadowed mise/system tools (with confirmation before destructive actions)"
+      exit 0
+      ;;
+    *) echo "Unknown option: $1" >&2; exit 1 ;;
+  esac
+done
+
+echo "=== SSH Agent ==="
+echo "SSH_AUTH_SOCK=${SSH_AUTH_SOCK:-UNSET}"
+ssh-add -l 2>&1 || true
+
+echo -e "\n=== SSH Permissions Check ==="
+if [[ -d "$HOME/.ssh" ]]; then
+  SSH_DIR_MODE="$(stat -c '%a' "$HOME/.ssh" 2>/dev/null || stat -f '%Lp' "$HOME/.ssh" 2>/dev/null || echo "unknown")"
+  [[ "$SSH_DIR_MODE" == "700" ]] && echo "OK: ~/.ssh permissions (700)" || echo "WARN: ~/.ssh permissions are $SSH_DIR_MODE (expected 700; run: ssh-fix-perms)"
+  for sf in "$HOME/.ssh"/config "$HOME/.ssh"/config.os "$HOME/.ssh"/config.local "$HOME/.ssh"/id_ed25519 "$HOME/.ssh"/id_ed25519_sign "$HOME/.ssh"/id_ed25519_sk "$HOME/.ssh"/id_ed25519_sk_sign; do
+    if [[ -f "$sf" ]]; then
+      F_MODE="$(stat -c '%a' "$sf" 2>/dev/null || stat -f '%Lp' "$sf" 2>/dev/null || echo "unknown")"
+      [[ "$F_MODE" == "600" ]] || echo "WARN: $sf permissions are $F_MODE (expected 600; run: ssh-fix-perms)"
+    fi
+  done
+fi
+
+echo -e "\n=== Signing Key Check ==="
+SIGN_PUB=$(git config --get user.signingkey || echo "UNSET")
+echo "git user.signingkey: $SIGN_PUB"
+if [[ -f "${SIGN_PUB/#\~/$HOME}" ]]; then
+  FP=$(ssh-keygen -lf "${SIGN_PUB/#\~/$HOME}" | awk '{print $2}')
+  ssh-add -l 2>/dev/null | grep -q "$FP" && echo "OK: Signing key is loaded in agent" || echo "WARN: Signing key NOT loaded (run: sign-unlock)"
+fi
+ALLOWED_SIGNERS=$(git config --get gpg.ssh.allowedSignersFile || echo "UNSET")
+if [[ -f "${ALLOWED_SIGNERS/#\~/$HOME}" ]]; then
+  echo "OK: allowedSignersFile exists ($ALLOWED_SIGNERS)"
+else
+  echo "WARN: gpg.ssh.allowedSignersFile missing ($ALLOWED_SIGNERS)"
+fi
+
+echo -e "\n=== Push Key Isolation Check ==="
+PUSH_KEYS=()
+if [[ -n "${DOTRUN_SSH_AUTH_KEY:-}" ]]; then
+  PUSH_KEYS+=("$HOME/.ssh/${DOTRUN_SSH_AUTH_KEY}")
+else
+  [[ -f "$HOME/.ssh/id_ed25519.pub" ]]    && PUSH_KEYS+=("$HOME/.ssh/id_ed25519")
+  [[ -f "$HOME/.ssh/id_ed25519_sk.pub" ]] && PUSH_KEYS+=("$HOME/.ssh/id_ed25519_sk")
+fi
+for k in "${PUSH_KEYS[@]}"; do
+  PUSH_FP=$(ssh-keygen -lf "${k}.pub" | awk '{print $2}')
+  ssh-add -l 2>/dev/null | grep -q "$PUSH_FP" && echo "WARN: Push key (${k##*/}) is cached in agent" || echo "OK: Push key (${k##*/}) is NOT in agent (will prompt on push)"
+done
+
+echo -e "\n=== Git URL Rewrites ==="
+git config --get-regexp '^url\.' || echo "No insteadOf rules found"
+
+detect_remove_cmd() {
+  local sys_bin="$1"
+  local real_bin
+  real_bin="$(readlink -f "$sys_bin" 2>/dev/null || echo "$sys_bin")"
+
+  if command -v dpkg >/dev/null 2>&1; then
+    local pkg
+    pkg="$(dpkg -S "$sys_bin" 2>/dev/null | head -n1 | cut -d: -f1 || true)"
+    [[ -z "$pkg" && "$real_bin" != "$sys_bin" ]] && pkg="$(dpkg -S "$real_bin" 2>/dev/null | head -n1 | cut -d: -f1 || true)"
+    if [[ -n "$pkg" ]]; then
+      echo "sudo apt remove $pkg"
+      return 0
+    fi
+  fi
+
+  if [[ "$real_bin" == */Cellar/* ]]; then
+    local formula="${real_bin#*/Cellar/}"
+    formula="${formula%%/*}"
+    echo "brew uninstall $formula"
+    return 0
+  elif [[ "$real_bin" == /opt/homebrew/* ]]; then
+    echo "brew uninstall $(basename "$sys_bin")"
+    return 0
+  fi
+
+  if [[ "$real_bin" == /opt/nvim-linux-* ]]; then
+    local arch_dir="${real_bin%/bin/*}"
+    echo "sudo rm -rf $arch_dir /usr/local/bin/nvim"
+    return 0
+  fi
+
+  if [[ -w "$(dirname "$sys_bin")" ]]; then
+    echo "rm -f $sys_bin"
+  else
+    echo "sudo rm -f $sys_bin"
+  fi
+}
+
+run_remove_cmd() {
+  local sys_bin="$1"
+  local real_bin
+  real_bin="$(readlink -f "$sys_bin" 2>/dev/null || echo "$sys_bin")"
+
+  if command -v dpkg >/dev/null 2>&1; then
+    local pkg
+    pkg="$(dpkg -S "$sys_bin" 2>/dev/null | head -n1 | cut -d: -f1 || true)"
+    [[ -z "$pkg" && "$real_bin" != "$sys_bin" ]] && pkg="$(dpkg -S "$real_bin" 2>/dev/null | head -n1 | cut -d: -f1 || true)"
+    if [[ -n "$pkg" ]]; then
+      sudo apt remove "$pkg"
+      return $?
+    fi
+  fi
+
+  if [[ "$real_bin" == */Cellar/* ]]; then
+    local formula="${real_bin#*/Cellar/}"
+    formula="${formula%%/*}"
+    brew uninstall "$formula"
+    return $?
+  elif [[ "$real_bin" == /opt/homebrew/* ]]; then
+    brew uninstall "$(basename "$sys_bin")"
+    return $?
+  fi
+
+  if [[ "$real_bin" == /opt/nvim-linux-* ]]; then
+    local arch_dir="${real_bin%/bin/*}"
+    sudo rm -rf "$arch_dir" /usr/local/bin/nvim
+    return $?
+  fi
+
+  if [[ -w "$(dirname "$sys_bin")" ]]; then
+    rm -f "$sys_bin"
+  else
+    sudo rm -f "$sys_bin"
+  fi
+}
+
+get_bin_version() {
+  local bin_path="$1" ver=""
+  ver="$("$bin_path" --version </dev/null 2>/dev/null | head -n1 || true)"
+  [[ -z "$ver" ]] && ver="$("$bin_path" version </dev/null 2>/dev/null | head -n1 || true)"
+  printf '%s' "${ver:-unknown}"
+}
+
+echo -e "\n=== Mise vs System Tool Shadowing Check ==="
+MISE_DIR="$HOME/.config/mise"
+MISE_INSTALLS="${MISE_DATA_DIR:-$HOME/.local/share/mise}/installs"
+MISE_CFGS=()
+if [[ -d "$MISE_DIR" ]]; then
+  for cfg in "$MISE_DIR"/config.toml "$MISE_DIR"/config.*.toml; do
+    [[ -f "$cfg" ]] && MISE_CFGS+=("$cfg")
+  done
+fi
+if (( ${#MISE_CFGS[@]} > 0 )); then
+  while IFS= read -r tool; do
+    [[ -z "$tool" ]] && continue
+    case "$tool" in
+      neovim)  bin="nvim" ;;
+      ripgrep) bin="rg" ;;
+      *)       bin="$tool" ;;
+    esac
+
+    mise_bin=""
+    if [[ -d "$MISE_INSTALLS" ]]; then
+      mise_bin="$(find "$MISE_INSTALLS" -maxdepth 4 -type f -name "$bin" -executable 2>/dev/null | head -n 1 || true)"
+    fi
+
+    sys_bin=""
+    for dir in /usr/local/bin /opt/homebrew/bin /usr/bin "$HOME/.local/bin" /opt/nvim-linux-x86_64/bin /opt/nvim-linux-arm64/bin; do
+      if [[ -x "$dir/$bin" ]]; then
+        sys_bin="$dir/$bin"
+        break
+      fi
+    done
+
+    if [[ -n "$mise_bin" && -n "$sys_bin" ]]; then
+      remove_cmd="$(detect_remove_cmd "$sys_bin")"
+      mise_ver="$(get_bin_version "$mise_bin")"
+      sys_ver="$(get_bin_version "$sys_bin")"
+      echo "WARN: '$bin' exists in both mise ($mise_ver @ $mise_bin) and system ($sys_ver @ $sys_bin) — mise shadows system on PATH."
+      echo "      Fix Option A (keep system): mise uninstall $tool  (and remove '$tool' from mise config)"
+      echo "      Fix Option B (keep mise, DESTRUCTIVE to system): $remove_cmd"
+      if (( FIX_MODE )) && [[ -t 0 ]]; then
+        read -r -p "      Resolve '$bin'? [m]ise uninstall / [s]ystem remove (DESTRUCTIVE) / [k]eep both: " fix_ans
+        case "$fix_ans" in
+          [Mm]) mise uninstall "$tool" || true ;;
+          [Ss]) run_remove_cmd "$sys_bin" || true ;;
+          *)    echo "      Skipped '$bin'." ;;
+        esac
+      fi
+    fi
+  done < <(awk '/^\[tools\]/{f=1;next} /^\[/{f=0} f && /^[[:space:]]*[A-Za-z0-9_.-]+[[:space:]]*=/{sub(/^[[:space:]]+/,""); sub(/[[:space:]]*=.*/,""); print}' "${MISE_CFGS[@]}" | sort -u)
+fi
+
+echo -e "\n=== SSH Key Age Check (>365 days) ==="
+NOW_EPOCH="$(date +%s)"
+for k in "$HOME/.ssh/id_ed25519" "$HOME/.ssh/id_ed25519_sk" "$HOME/.ssh/id_ed25519_sign" "$HOME/.ssh/id_ed25519_sk_sign"; do
+  if [[ -f "$k" ]]; then
+    MTIME="$(stat -c '%Y' "$k" 2>/dev/null || stat -f '%m' "$k" 2>/dev/null || echo "$NOW_EPOCH")"
+    AGE_DAYS=$(( (NOW_EPOCH - MTIME) / 86400 ))
+    if (( AGE_DAYS > 365 )); then
+      echo "WARN: $k is ${AGE_DAYS} days old (>365d; consider rotation)"
+    else
+      echo "OK: $k (${AGE_DAYS}d old)"
+    fi
+  fi
+done
+
+echo -e "\n=== Screen Lock / Idle Timeout Check ==="
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  ASK_PW="$(defaults read com.apple.screensaver askForPassword 2>/dev/null || echo "UNSET")"
+  IDLE_T="$(defaults -currentHost read com.apple.screensaver idleTime 2>/dev/null || echo "UNSET")"
+  echo "macOS screensaver askForPassword=$ASK_PW idleTime=${IDLE_T}s"
+elif [[ "${DOTRUN_IDLE_TIMEOUT:-0}" == "1" ]]; then
+  echo "OK: Shell idle timeout enabled (TMOUT=${DOTRUN_TMOUT:-900}s)"
+elif command -v gsettings >/dev/null 2>&1; then
+  LOCK_EN="$(gsettings get org.gnome.desktop.screensaver lock-enabled 2>/dev/null || echo "unknown")"
+  IDLE_D="$(gsettings get org.gnome.desktop.session idle-delay 2>/dev/null || echo "unknown")"
+  echo "GNOME lock-enabled=$LOCK_EN idle-delay=$IDLE_D (or set DOTRUN_IDLE_TIMEOUT=1)"
+else
+  echo "INFO: Ensure OS screen lock <=15m or set DOTRUN_IDLE_TIMEOUT=1 in ~/.drrc"
+fi
+
+echo -e "\n=== Neovim Prerequisites Check ==="
+MISSING_NVIM=()
+for dep in nvim rg fd git; do
+  command -v "$dep" >/dev/null 2>&1 || MISSING_NVIM+=("$dep")
+done
+(command -v cc >/dev/null 2>&1 || command -v gcc >/dev/null 2>&1 || command -v clang >/dev/null 2>&1) || MISSING_NVIM+=("cc/gcc")
+if (( ${#MISSING_NVIM[@]} == 0 )); then
+  echo "OK: nvim, rg, fd, git, and C compiler are available"
+else
+  echo "WARN: Missing Neovim/Treesitter dependencies: ${MISSING_NVIM[*]}"
+fi

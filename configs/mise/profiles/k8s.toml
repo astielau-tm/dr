@@ -1,0 +1,5 @@
+[tools]
+k9s = "latest"
+stern = "latest"
+lazydocker = "latest"
+helm = "latest"

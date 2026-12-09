@@ -1,0 +1,5 @@
+[tools]
+cmake = "latest"    # Needed for compiling Neovim plugins / native builds
+just = "latest"     # Modern command runner (Makefile alternative)
+ffmpeg = "latest"
+ttyd = "latest"

@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Idempotently sync dotrun host entries into /etc/hosts inside a managed block.
+# Usage: hosts-sync [--host <host>] [--dry-run] [-h|--help]
+set -euo pipefail
+shopt -u patsub_replacement 2>/dev/null || true
+
+DOTRUN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OS_TAG=$([[ "$(uname -s)" == "Darwin" ]] && echo "mac" || echo "ubuntu")
+HOSTS_DIR="$DOTRUN/configs/hosts"
+BEGIN="# BEGIN DOTRUN"
+END="# END DOTRUN"
+HOST_VAL="${DOTRUN_HOST:-}"
+DRY_RUN=0
+REMOVE=0
+
+usage() {
+  cat <<EOF
+Usage: $0 [OPTIONS]
+   or: dr hosts-sync [OPTIONS]
+
+Idempotently updates the '# BEGIN DOTRUN' .. '# END DOTRUN' block in /etc/hosts
+from configs/hosts/entries.common and entries.<os>, substituting {host}.
+
+Options:
+  --host <host>   Value for {host} placeholder (or set DOTRUN_HOST)
+  --remove        Strip the '# BEGIN DOTRUN' .. '# END DOTRUN' block from /etc/hosts
+  -n, --dry-run   Print the resulting /etc/hosts without modifying the system
+  -h, --help      Show this help message
+EOF
+}
+
+while (( $# > 0 )); do
+  case "$1" in
+    --host)       HOST_VAL="${2:?Missing --host value}"; shift 2 ;;
+    --remove)     REMOVE=1; shift ;;
+    -n|--dry-run) DRY_RUN=1; shift ;;
+    -h|--help)    usage; exit 0 ;;
+    *)            echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
+  esac
+done
+
+if (( ! REMOVE )); then
+  # Build the combined block from common + OS-specific files
+  BLOCK=$(
+    echo "$BEGIN"
+    [[ -f "$HOSTS_DIR/entries.common" ]]   && cat "$HOSTS_DIR/entries.common"
+    [[ -s "$HOSTS_DIR/entries.${OS_TAG}" ]] && cat "$HOSTS_DIR/entries.${OS_TAG}"
+    echo "$END"
+  )
+
+  if [[ "$BLOCK" == *"{host}"* ]]; then
+    if [[ -z "$HOST_VAL" && -t 0 ]]; then
+      read -r -p "Enter {host} value [$(hostname -s)]: " input
+      HOST_VAL="${input:-$(hostname -s)}"
+    fi
+    if [[ -z "$HOST_VAL" ]]; then
+      echo "Error: {host} placeholder requires --host, DOTRUN_HOST, or interactive input." >&2
+      exit 1
+    fi
+    BLOCK="${BLOCK//\{host\}/$HOST_VAL}"
+  fi
+fi
+
+# Strip any existing DOTRUN block and trailing blank lines, then append the fresh block (unless --remove)
+TMP=$(mktemp)
+trap 'rm -f "$TMP"' EXIT
+awk -v b="$BEGIN" -v e="$END" '
+  $0 == b { skip=1; next }
+  $0 == e { skip=0; next }
+  !skip {
+    if ($0 == "") { blanks = blanks "\n" }
+    else { printf "%s%s\n", blanks, $0; blanks = "" }
+  }
+' /etc/hosts > "$TMP"
+if (( ! REMOVE )); then
+  printf "\n%s\n" "$BLOCK" >> "$TMP"
+fi
+
+if (( DRY_RUN )); then
+  cat "$TMP"
+  exit 0
+fi
+
+if [[ ! -f /etc/hosts.dotrun.bak ]]; then
+  sudo cp -p /etc/hosts /etc/hosts.dotrun.bak
+  echo "Backed up /etc/hosts -> /etc/hosts.dotrun.bak"
+fi
+sudo install -m 644 "$TMP" /etc/hosts
+echo "Updated /etc/hosts ($OS_TAG)."

@@ -1,0 +1,56 @@
+# Optional machine-specific overrides (the "?" prefix means TUIOS won't complain if missing)
+include = ["?local.toml"]
+
+# ============================================================================
+# 1. Appearance, Layout & Performance
+# ============================================================================
+[appearance]
+theme = "nord"                    # Built-in theme (or match your terminal via Settings UI)
+border_style = "rounded"          # rounded, thick, hidden
+shared_borders = true             # Merges adjacent pane borders for cleaner tiling
+dockbar_position = "bottom"       # top or bottom
+window_title_position = "top"
+window_title_format = "{index}: {title}"
+hide_window_buttons = false
+hide_scrollbar = false
+focus_follows_mouse = false       # Set true if you prefer hover-to-focus
+
+# Productivity & Status
+show_clock = true
+show_cpu = true
+show_ram = true
+confirm_quit = true               # Prevents accidentally killing a dev session
+whichkey_enabled = true           # Keybind popup when pressing leader
+
+# Rendering & History
+scrollback_lines = 50000          # Deep scrollback for long build / kubectl logs
+max_fps = 120                     # Smooth scrolling on high-refresh displays
+zoom_max_width = 0                # 0 = full width when zoomed (set e.g. 140 to center-cap)
+motion = "smooth"                 # Set to "none" to disable animations over slow SSH
+
+[appearance.sidebar]
+# Opens files from TUIOS's sidebar/path picker directly at the exact line in Neovim
+editor = "nvim +{line} {file}"
+
+# ============================================================================
+# 2. Keybindings
+# ============================================================================
+[keybindings]
+leader_key = "ctrl+b"             # Tmux-style prefix (swap to "ctrl+a" if preferred)
+window_mode = true                # Enables Esc -> Window Management mode
+
+[keybindings.prefix_mode]
+new_window = ["c"]
+split_horizontal = ["S"]
+split_vertical = ["V"]
+prefix_session_switcher = ["s"]
+prefix_scrollback = ["/"]
+
+# ============================================================================
+# 3. Daemon, Logging & Debugging
+# ============================================================================
+[daemon]
+log_level = "info"                # info, warn, error, debug
+
+[debug]
+show_key_events = false           # Set true temporarily to show a keycast overlay

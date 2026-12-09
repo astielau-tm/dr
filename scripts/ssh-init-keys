@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# Generate separate SSH authentication and commit-signing keys (ed25519 or YubiKey ed25519-sk).
+# Usage: ./scripts/ssh-init-keys [--auth-sk] [--sign-sk] [--sk] [--verify-required] [--auth-key <name>] [--sign-key <name>] [email]
+set -euo pipefail
+
+AUTH_KEY_TYPE="ed25519"
+SIGN_KEY_TYPE="ed25519"
+AUTH_KEY_NAME="${DOTRUN_SSH_AUTH_KEY:-}"
+SIGN_KEY_NAME="${DOTRUN_SSH_SIGN_KEY:-}"
+VERIFY_REQUIRED=0
+EMAIL=""
+
+usage() {
+  cat <<EOF
+Usage: $0 [OPTIONS] [email]
+   or: dr ssh-init-keys [OPTIONS] [email]
+
+Generates separate SSH authentication/push and commit-signing keys under ~/.ssh/.
+Defaults: software ed25519 keys (id_ed25519 and id_ed25519_sign).
+
+Options:
+  --auth-sk           Use YubiKey FIDO2 (ed25519-sk) for auth/push key (default name: id_ed25519_sk)
+  --sign-sk           Use YubiKey FIDO2 (ed25519-sk) for signing key (default name: id_ed25519_sk_sign)
+  --sk                Use YubiKey FIDO2 (ed25519-sk) for both keys
+  --verify-required   Require FIDO2 PIN/biometric verification on every use (-O verify-required)
+  --auth-key <name>   Custom filename for auth key (or set DOTRUN_SSH_AUTH_KEY)
+  --sign-key <name>   Custom filename for signing key (or set DOTRUN_SSH_SIGN_KEY)
+  -h, --help          Show this help message
+
+Email is read from positional arg, DOTRUN_EMAIL, git config user.email, or prompted.
+EOF
+}
+
+while (( $# > 0 )); do
+  case "$1" in
+    --auth-sk)         AUTH_KEY_TYPE="ed25519-sk"; shift ;;
+    --sign-sk)         SIGN_KEY_TYPE="ed25519-sk"; shift ;;
+    --sk)              AUTH_KEY_TYPE="ed25519-sk"; SIGN_KEY_TYPE="ed25519-sk"; shift ;;
+    --verify-required) VERIFY_REQUIRED=1; shift ;;
+    --auth-key)        AUTH_KEY_NAME="${2:?Missing --auth-key value}"; shift 2 ;;
+    --sign-key)        SIGN_KEY_NAME="${2:?Missing --sign-key value}"; shift 2 ;;
+    -h|--help)         usage; exit 0 ;;
+    -*)                echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
+    *)                 EMAIL="$1"; shift ;;
+  esac
+done
+
+if [[ -z "$AUTH_KEY_NAME" ]]; then
+  AUTH_KEY_NAME=$([[ "$AUTH_KEY_TYPE" == "ed25519-sk" ]] && echo "id_ed25519_sk" || echo "id_ed25519")
+fi
+if [[ -z "$SIGN_KEY_NAME" ]]; then
+  SIGN_KEY_NAME=$([[ "$SIGN_KEY_TYPE" == "ed25519-sk" ]] && echo "id_ed25519_sk_sign" || echo "id_ed25519_sign")
+fi
+
+EMAIL="${EMAIL:-${DOTRUN_EMAIL:-$(git config --get user.email 2>/dev/null || true)}}"
+if [[ -z "$EMAIL" ]]; then
+  if [[ -t 0 ]]; then
+    read -r -p "Email for SSH key comments: " EMAIL
+  fi
+fi
+
+if [[ -z "$EMAIL" ]]; then
+  usage >&2
+  exit 1
+fi
+
+HOST_TAG="$(hostname -s)"
+
+validate_key_name() {
+  if [[ ! "$1" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    echo "Error: Invalid key filename '$1'. Use only letters, digits, '.', '_', or '-'." >&2
+    exit 1
+  fi
+}
+
+validate_key_name "$AUTH_KEY_NAME"
+validate_key_name "$SIGN_KEY_NAME"
+
+AUTH_KEY_PATH="$HOME/.ssh/${AUTH_KEY_NAME}"
+SIGN_KEY_PATH="$HOME/.ssh/${SIGN_KEY_NAME}"
+
+mkdir -p "$HOME/.ssh"
+chmod 700 "$HOME/.ssh"
+
+require_tty_for_passphrase() {
+  if [[ ! -t 0 ]]; then
+    echo "Error: Interactive TTY required to enter a passphrase for $1 (empty/CLI passphrases are not permitted)." >&2
+    exit 1
+  fi
+}
+
+enforce_non_empty_passphrase() {
+  local key_path="$1"
+  if ssh-keygen -y -P "" -f "$key_path" >/dev/null 2>&1; then
+    rm -f "$key_path" "${key_path}.pub"
+    echo "Error: Empty passphrase is not permitted for $key_path. Key removed; re-run and set a passphrase." >&2
+    exit 1
+  fi
+}
+
+generate_key() {
+  local key_type="$1" key_path="$2" label="$3" purpose="$4"
+  local extra_opts=()
+  if [[ "$key_type" == "ed25519-sk" && "$VERIFY_REQUIRED" == "1" ]]; then
+    extra_opts+=(-O verify-required)
+  fi
+
+  require_tty_for_passphrase "$key_path"
+  echo "Generating SSH ${label} key ($key_path, type: $key_type)..."
+  echo "-> Purpose: ${purpose}"
+  if [[ "$key_type" == "ed25519-sk" ]]; then
+    echo "-> Touch your YubiKey when prompted (and enter FIDO2 PIN if required)."
+  else
+    echo "-> Enter a strong passphrase when prompted (12+ chars recommended; do not leave empty)."
+  fi
+
+  ssh-keygen -t "$key_type" "${extra_opts[@]}" -C "${EMAIL} (${HOST_TAG}-${label})" -f "$key_path"
+
+  if [[ "$key_type" == "ed25519" ]]; then
+    enforce_non_empty_passphrase "$key_path"
+  fi
+}
+
+# 1. Push / Authentication key (kept out of ssh-agent)
+if [[ ! -f "$AUTH_KEY_PATH" ]]; then
+  generate_key "$AUTH_KEY_TYPE" "$AUTH_KEY_PATH" "auth" "Git push & SSH login (NOT cached in ssh-agent)."
+else
+  echo "OK: $AUTH_KEY_PATH already exists."
+fi
+
+# 2. Commit signing key (loaded into ssh-agent)
+if [[ ! -f "$SIGN_KEY_PATH" ]]; then
+  generate_key "$SIGN_KEY_TYPE" "$SIGN_KEY_PATH" "sign" "Git commit & tag signing (cached in ssh-agent for up to 12h)."
+else
+  echo "OK: $SIGN_KEY_PATH already exists."
+fi
+
+chmod 600 "$AUTH_KEY_PATH" "$SIGN_KEY_PATH"
+chmod 644 "${AUTH_KEY_PATH}.pub" "${SIGN_KEY_PATH}.pub"
+
+ALLOWED_SIGNERS="$HOME/.ssh/allowed_signers"
+SIGN_ENTRY="${EMAIL} $(cat "${SIGN_KEY_PATH}.pub")"
+touch "$ALLOWED_SIGNERS"
+chmod 644 "$ALLOWED_SIGNERS"
+if ! grep -Fqx "$SIGN_ENTRY" "$ALLOWED_SIGNERS"; then
+  printf '%s\n' "$SIGN_ENTRY" >> "$ALLOWED_SIGNERS"
+  echo "Added signing key to $ALLOWED_SIGNERS."
+fi
+
+echo -e "\n=== Upload to GitHub (Settings -> SSH and GPG keys) ==="
+echo -e "\n1. Authentication Key (${AUTH_KEY_PATH}.pub):"
+cat "${AUTH_KEY_PATH}.pub"
+echo -e "\n2. Signing Key (${SIGN_KEY_PATH}.pub):"
+cat "${SIGN_KEY_PATH}.pub"

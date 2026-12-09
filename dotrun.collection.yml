@@ -1,0 +1,13 @@
+# DotRun Collection Metadata
+# This file defines collection properties for version tracking and distribution
+
+name: astielau-tm
+version: 0.1.0
+description: My collection of dot run scripts and stuff
+author: André Stielau
+repository: https://github.com/astielau-tm/dr
+
+# Optional fields:
+# license: MIT
+# homepage: https://example.com
+# dependencies: []

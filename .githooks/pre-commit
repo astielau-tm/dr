@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Local pre-commit guardrail: blocks private keys, syntax errors, and failing bats tests.
+set -euo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+
+# 1. Block accidental private keys in staged changes
+if git diff --cached --diff-filter=ACMR -U0 | grep -qE '^\+.*BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY'; then
+  echo "ERROR: Private key material detected in staged changes. Commit blocked." >&2
+  exit 1
+fi
+
+# 2. Syntax-check staged bash & zsh files
+while IFS= read -r f; do
+  [[ -f "$REPO_ROOT/$f" ]] || continue
+  case "$f" in
+    bootstrap.sh|scripts/*|.githooks/*)
+      [[ "$f" == *.md ]] && continue
+      bash -n "$REPO_ROOT/$f"
+      if command -v shellcheck >/dev/null 2>&1; then
+        shellcheck -S error "$REPO_ROOT/$f"
+      fi
+      ;;
+    helpers/*.zsh|aliases/*.zsh)
+      if command -v zsh >/dev/null 2>&1; then
+        zsh -n "$REPO_ROOT/$f"
+      fi
+      ;;
+  esac
+done < <(git diff --cached --name-only --diff-filter=ACMR)
+
+# 3. Run bats test suite if installed
+if command -v bats >/dev/null 2>&1 && [[ -d "$REPO_ROOT/tests" ]]; then
+  bats "$REPO_ROOT/tests/"
+fi

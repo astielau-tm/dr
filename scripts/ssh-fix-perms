@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Harden permissions on ~/.ssh directory, configs, and keys.
+# Usage: ./scripts/ssh-fix-perms [-h|--help]
+set -euo pipefail
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  echo "Usage: $0 | dr ssh-fix-perms"
+  echo "Sets ~/.ssh to 700, private keys/configs to 600, public keys to 644, and fixes ownership."
+  exit 0
+fi
+mkdir -p "$HOME/.ssh"
+chmod 700 "$HOME/.ssh"
+chmod 600 "$HOME/.ssh"/config* "$HOME/.ssh"/id_* "$HOME/.ssh"/authorized_keys "$HOME/.ssh"/known_hosts 2>/dev/null || true
+chmod 644 "$HOME/.ssh"/*.pub 2>/dev/null || true
+chown -R "$(id -un):$(id -gn)" "$HOME/.ssh"
+echo "SSH permissions hardened."

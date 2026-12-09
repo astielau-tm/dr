@@ -1,0 +1,8 @@
+Host desktop
+    HostName {host}
+    AddKeysToAgent 12h
+    UseKeychain no
+    User {username}
+
+    # Example port forwards (customize in ~/.ssh/config.local)
+    # LocalForward 3389 localhost:3389

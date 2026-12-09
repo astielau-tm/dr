@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Safely rotate SSH auth and/or signing keys by archiving old keys first.
+# Usage: ssh-rotate-keys [--auth] [--sign] [--dry-run] [--yes] [ssh-init-keys options...]
+set -euo pipefail
+
+DOTRUN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROTATE_AUTH=0
+ROTATE_SIGN=0
+DRY_RUN=0
+AUTO_YES=0
+INIT_ARGS=()
+
+usage() {
+  cat <<EOF
+Usage: $0 [OPTIONS] [-- ssh-init-keys OPTIONS...]
+   or: dr ssh-rotate-keys [OPTIONS]
+
+Archives existing SSH keys to ~/.ssh/archive/<timestamp>/ (never deletes them),
+then runs ssh-init-keys to generate fresh replacements and update allowed_signers.
+
+Options:
+  --auth          Rotate auth/push key only (default: both auth & sign if neither set)
+  --sign          Rotate commit-signing key only
+  -n, --dry-run   Show what would be archived and regenerated without making changes
+  -y, --yes       Skip confirmation prompt
+  -h, --help      Show this help message
+EOF
+}
+
+while (( $# > 0 )); do
+  case "$1" in
+    --auth)       ROTATE_AUTH=1; shift ;;
+    --sign)       ROTATE_SIGN=1; shift ;;
+    -n|--dry-run) DRY_RUN=1; shift ;;
+    -y|--yes)     AUTO_YES=1; shift ;;
+    -h|--help)    usage; exit 0 ;;
+    --)           shift; INIT_ARGS+=("$@"); break ;;
+    *)            INIT_ARGS+=("$1"); shift ;;
+  esac
+done
+
+if (( ! ROTATE_AUTH && ! ROTATE_SIGN )); then
+  ROTATE_AUTH=1
+  ROTATE_SIGN=1
+fi
+
+AUTH_NAME="${DOTRUN_SSH_AUTH_KEY:-$([[ -f "$HOME/.ssh/id_ed25519_sk" && ! -f "$HOME/.ssh/id_ed25519" ]] && echo "id_ed25519_sk" || echo "id_ed25519")}"
+SIGN_NAME="${DOTRUN_SSH_SIGN_KEY:-$([[ -f "$HOME/.ssh/id_ed25519_sk_sign" && ! -f "$HOME/.ssh/id_ed25519_sign" ]] && echo "id_ed25519_sk_sign" || echo "id_ed25519_sign")}"
+
+TARGETS=()
+(( ROTATE_AUTH )) && [[ -f "$HOME/.ssh/$AUTH_NAME" ]] && TARGETS+=("$HOME/.ssh/$AUTH_NAME")
+(( ROTATE_SIGN )) && [[ -f "$HOME/.ssh/$SIGN_NAME" ]] && TARGETS+=("$HOME/.ssh/$SIGN_NAME")
+
+if (( ${#TARGETS[@]} == 0 )); then
+  echo "No existing keys found to archive. Running ssh-init-keys..."
+  (( DRY_RUN )) && exit 0
+  exec "$DOTRUN/scripts/ssh-init-keys" "${INIT_ARGS[@]}"
+fi
+
+ARCHIVE_DIR="$HOME/.ssh/archive/$(date +%Y%m%d%H%M%S)"
+echo "Keys to archive to $ARCHIVE_DIR:"
+for k in "${TARGETS[@]}"; do
+  echo "  $k (+ .pub)"
+done
+
+if (( DRY_RUN )); then
+  echo "Dry-run: would archive above keys and run ssh-init-keys."
+  exit 0
+fi
+
+if (( ! AUTO_YES )); then
+  if [[ ! -t 0 ]]; then
+    echo "Error: Non-interactive shell requires --yes or --dry-run." >&2
+    exit 1
+  fi
+  read -r -p "Archive existing key(s) and generate new ones? [y/N] " ans
+  [[ "$ans" =~ ^[Yy]$ ]] || { echo "Aborted."; exit 0; }
+fi
+
+mkdir -p "$ARCHIVE_DIR"
+chmod 700 "$ARCHIVE_DIR"
+for k in "${TARGETS[@]}"; do
+  mv "$k" "$ARCHIVE_DIR/"
+  [[ -f "${k}.pub" ]] && mv "${k}.pub" "$ARCHIVE_DIR/"
+  ssh-add -d "$k" 2>/dev/null || true
+done
+echo "Archived old keys to $ARCHIVE_DIR."
+
+"$DOTRUN/scripts/ssh-init-keys" "${INIT_ARGS[@]}"
+echo -e "\nNext: upload the new public key(s) to GitHub/Phabricator, verify with 'dot-doctor' & 'git-test-sign', then retire the old key(s)."

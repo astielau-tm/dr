@@ -1,0 +1,12 @@
+[tools]
+# Core runtimes
+go = "latest"
+node = "24.14.1"  
+python = "3.12"
+java = "temurin-21"
+rust = "latest"
+
+# High-DX companions
+uv = "latest"          # Fast Python package & virtualenv manager
+shellcheck = "latest"  # Lints your dotrun bash/zsh scripts
+shfmt = "latest"       # Formats shell scripts consistently

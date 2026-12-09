@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Safely list and optionally remove dotrun-created *.bak / *.bak.* backups.
+# Usage: dot-clean-backups [--dry-run | --yes | -h|--help]
+set -euo pipefail
+
+DRY_RUN=0
+AUTO_YES=0
+
+usage() {
+  cat <<EOF
+Usage: $0 [OPTIONS]
+   or: dr dot-clean-backups [OPTIONS]
+
+Finds *.bak and *.bak.* backups at dotrun-managed target paths and removes them
+after confirmation.
+
+Options:
+  -n, --dry-run   List matching backups without deleting anything
+  -y, --yes       Delete matching backups without prompting
+  -h, --help      Show this help message
+EOF
+}
+
+while (( $# > 0 )); do
+  case "$1" in
+    -n|--dry-run) DRY_RUN=1; shift ;;
+    -y|--yes)     AUTO_YES=1; shift ;;
+    -h|--help)    usage; exit 0 ;;
+    *)            echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
+  esac
+done
+
+DOTRUN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+TARGETS=(
+  "$HOME/.ssh/config"
+  "$HOME/.ssh/config.os"
+  "$HOME/.config/mise"
+  "$HOME/.config/mise/config.toml"
+  "$HOME/.config/mise/config.ubuntu.toml"
+  "$HOME/.config/mise/config.mac.toml"
+  "$HOME/.config/mise/config.langs.toml"
+  "$HOME/.config/mise/config.k8s.toml"
+  "$HOME/.config/mise/profiles"
+  "$HOME/.gitconfig"
+  "$HOME/.gitignore_global"
+  "$HOME/.gitconfig.os"
+  "$HOME/.config/nvim"
+  "$HOME/.config/tuios/config.toml"
+  "$HOME/.config/tuios/local.toml"
+  "$HOME/.config/starship.toml"
+  "$HOME/.config/dotrun/hosts.rendered"
+)
+
+if [[ -d "$DOTRUN/configs/nvim" ]]; then
+  while IFS= read -r src_file; do
+    TARGETS+=("$HOME/.config/nvim/${src_file#"$DOTRUN/configs/nvim/"}")
+  done < <(find "$DOTRUN/configs/nvim" -type f)
+fi
+
+shopt -s nullglob
+BACKUPS=()
+for base in "${TARGETS[@]}"; do
+  for match in "${base}.bak" "${base}.bak."*; do
+    [[ -e "$match" || -L "$match" ]] && BACKUPS+=("$match")
+  done
+done
+shopt -u nullglob
+
+if (( ${#BACKUPS[@]} == 0 )); then
+  echo "No dotrun backups found."
+  exit 0
+fi
+
+echo "Found ${#BACKUPS[@]} backup(s):"
+for b in "${BACKUPS[@]}"; do
+  echo "  $b"
+done
+
+if (( DRY_RUN )); then
+  exit 0
+fi
+
+if (( ! AUTO_YES )); then
+  if [[ ! -t 0 ]]; then
+    echo "Error: Non-interactive shell requires --yes or --dry-run." >&2
+    exit 1
+  fi
+  read -r -p "Delete these ${#BACKUPS[@]} backup(s)? [y/N] " ans
+  [[ "$ans" =~ ^[Yy]$ ]] || { echo "Aborted."; exit 0; }
+fi
+
+rm -rf "${BACKUPS[@]}"
+echo "Removed ${#BACKUPS[@]} backup(s)."

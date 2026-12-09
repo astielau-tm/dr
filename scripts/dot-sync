@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Pull latest dotrun updates (git pull --rebase) and re-apply TUIOS config if installed.
+# Usage: dot-sync [-h|--help]
+set -euo pipefail
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  echo "Usage: $0 | dr dot-sync"
+  echo "Updates the dotrun repository with 'git pull --rebase' and runs 'tuios config apply' if available."
+  exit 0
+fi
+DOTRUN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+git -C "$DOTRUN" pull --rebase
+command -v tuios >/dev/null && tuios config apply || true
+echo "dotrun synced ($DOTRUN)."

@@ -1,0 +1,14 @@
+# OS / Editor
+.DS_Store
+*.swp
+*.swo
+*~
+
+# Backups & local overrides
+*.bak
+*.local
+*.local.toml
+.env
+.env.*
+
+tmp/
